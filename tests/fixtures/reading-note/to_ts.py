@@ -1,5 +1,5 @@
 """The reading note fixture as a module the plugin's tests can import (they load code only): the
-cases and the four scenarios, copied into tests/fixtures/reading-note.ts; and the scenarios as a
+cases and the five scenarios, copied into tests/fixtures/reading-note.ts; and the scenarios as a
 page to read, SCENARIOS.md, beside them. tests/test_reading.py fails when either copy is behind;
 run this file to write them again.
 
@@ -32,13 +32,15 @@ def page() -> str:
     """The scenarios in words, each step with what is asked, what is answered and the files as they
     are after it: what the user reads to confirm the fixture."""
     scenarios = json.loads((HERE / "scenarios.json").read_text(encoding="utf-8"))
-    out = ["# Reading notes: the four cases, step by step", "",
+    out = ["# Reading notes: the five cases, step by step", "",
            "Written from tests/fixtures/reading-note/scenarios.json by to_ts.py: edit that file, not this one.", "",
            "Claude proposed these cases; the user tried the feature and read A, B and C on 2026-11-24 and asked for no change.",
            "Case C was written again on 2026-11-27, when a discard came to keep the item and its reading note",
            "(docs/adr/0007): it was \"a discard after quoting asks first\". The user has not read the new C yet.",
            "Case D, and steps A9 and A11, were written on 2026-12-01, when a close refused for quotes came to wait for",
-           "the user and a close came to keep the reading note (docs/adr/0009). The user has not read them yet.", "",
+           "the user and a close came to keep the reading note (docs/adr/0009). The user has not read them yet.",
+           "Case E was written on 2026-12-01, when a paper came to go into a literature note first and its insights into",
+           "other notes, named in the close (docs/adr/0010). The user agreed to its cases in the chat, not yet to this text.", "",
            "Each step says who acts and what happens, the call it is tested with, what the answer must say, and the",
            "files it changes, as they are after it. `{today}` is the day the test runs. A step of the user's is run",
            "against the page's server (tests/test_server.py), a step of Claude's against the plugin's tool",

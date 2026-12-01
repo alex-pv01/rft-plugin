@@ -998,6 +998,20 @@ export const CASES = {
     "title": "",
     "outcome": "R15"
    }
+  },
+  {
+   "name": "a literature entry and the notes its insights went into",
+   "text": "- [Mixup at scale](https://arxiv.org/abs/2406.01234) \u2014 why\n",
+   "key": "arxiv:2406.01234",
+   "today": "2026-12-01",
+   "outcome": "\u2192 R07 (literature entry), also T01, E05",
+   "want": "## Processed\n\n- 2026-12-01 [Mixup at scale](https://arxiv.org/abs/2406.01234) \u2192 R07 (literature entry), also T01, E05\n",
+   "processed": {
+    "date": "2026-12-01",
+    "key": "arxiv:2406.01234",
+    "title": "Mixup at scale",
+    "outcome": "R07 (literature entry), also T01, E05"
+   }
   }
  ],
  "briefs": [

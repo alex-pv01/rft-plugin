@@ -464,9 +464,10 @@ export const readingGiven = (r: Reading, from: number, room: number): string => 
  * note: it moves to the discarded folder as it is, whatever it holds, and nothing is asked
  * (docs/adr/0007). While the user's part holds something, an outcome that writes to the tree is
  * refused until the user marked the item as read, and until every quote of theirs stands word for
- * word, as a quote, in the note the outcome names (the reference, the literature note, the
- * reference a direction cites). Refused for quotes alone, the close waits in the reading note for
- * the user, who confirms it on the page when they left those quotes out on purpose (docs/adr/0009).
+ * word, as a quote, in the note that holds the item (the reference, the literature note, the
+ * reference a direction cites) or in a note an insight of it went into (also, docs/adr/0010).
+ * Refused for quotes alone, the close waits in the reading note for the user, who confirms it on
+ * the page when they left those quotes out on purpose (docs/adr/0009).
  * Once the item is closed its reading note is kept, in the processed folder. `later` closes
  * nothing and moves nothing.
  */
@@ -483,16 +484,19 @@ export async function closeWithNote(io: Io, loaded: Loaded, input: CloseInput): 
       throw new ReadingError(`Not closed: the user's part of the reading note of ${itemName(item)} holds something you have not seen, and the outcome ${outcome} carries their quotes into the tree. `
         + 'Ask the user to mark the item as read (on its row in the tree view): the discussion starts from there.')
     }
-    const { line, holds } = closingOf(loaded, item, outcome as TreeOutcome, input)
-    const missing = quotesMissing(mine, loaded.texts[holds] ?? '')
+    const { line, holds, also } = closingOf(loaded, item, outcome as TreeOutcome, input)
+    // a quote may stand with the insight it goes with, in a note named in also (docs/adr/0010)
+    const where = [holds, ...also]
+    const missing = quotesMissing(mine, where.map(id => loaded.texts[id] ?? '').join('\n\n'))
     if (missing.length) {
       await io.write(path, noteText(withClosing(note, line, input.today)))
       const n = quotesOf(mine).length, one = missing.length === 1
-      throw new ReadingError(`Not closed: ${missing.length} of the user's ${n} ${n === 1 ? 'quote' : 'quotes'} ${one ? 'is' : 'are'} not in ${holds} word for word, as quote lines (>). The first missing:\n${missing[0]!.map(l => `> ${l}`).join('\n')}\n`
-        + `Put ${one ? 'it' : 'them'} in ${holds} as the user wrote ${one ? 'it' : 'them'}, then close the item. `
+      throw new ReadingError(`Not closed: ${missing.length} of the user's ${n} ${n === 1 ? 'quote' : 'quotes'} ${one ? 'is' : 'are'} not in ${where.join(' or ')} word for word, as quote lines (>). The first missing:\n${missing[0]!.map(l => `> ${l}`).join('\n')}\n`
+        + `Put ${one ? 'it' : 'them'} in ${holds} as the user wrote ${one ? 'it' : 'them'}, or with the insight ${one ? 'it goes' : 'they go'} with in a note you name in also, then close the item. `
         + `If the user chose to leave ${one ? 'it' : 'them'} out, ${one ? 'it stays' : 'they stay'} out: this close (${line}) now waits for them in the item's reading note, where they confirm it themselves in the tree view. Tell them so.`)
     }
-    if (quotesOf(mine).length) carried = holds
+    const quotes = quotesOf(mine).length
+    carried = where.filter(id => quotesMissing(mine, loaded.texts[id] ?? '').length < quotes).join(' and ')
   }
   const said = await closeItem(io, loaded, input)
   if (!note) return said

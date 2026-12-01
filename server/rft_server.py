@@ -1982,23 +1982,26 @@ class Vault:
     def _closing_shown(self, note: rft_reading.Note | None) -> dict | None:
         """A close Claude asked for and could not make, as the user is shown it before they
         confirm it (docs/adr/0009): its outcome and the day Claude asked; the note the user's
-        quotes go into (`holds`); how many quotes their part has (`quotes`) and those that note
-        does not hold word for word (`missing`, each as its lines), as they are now, none when
-        that note is gone; the notes it names that the tree no longer has (`gone`). `ready`: it
-        can be confirmed. None when no close waits."""
+        quotes go into (`holds`), and the notes an insight of the item went into (`also`), which
+        may hold a quote too (docs/adr/0010); how many quotes their part has (`quotes`) and those
+        none of these notes holds word for word (`missing`, each as its lines), as they are now,
+        none when one of them is gone; the notes it names that the tree no longer has (`gone`).
+        `ready`: it can be confirmed. None when no close waits."""
         if not note or not note.closing:
             return None
         ids = rft_reading.closing_ids(note.closing["outcome"])
-        named = list(dict.fromkeys(ids)) if ids else []
+        named = list(dict.fromkeys((ids[0], ids[1], *ids[2]))) if ids else []
         gone = [nid for nid in named if self.note_path(nid) is None]
-        text = ""
-        if ids and ids[1] not in gone:
+        texts = []
+        for nid in ([ids[1], *ids[2]] if ids else []):
+            if nid in gone:
+                continue
             try:
-                text = self.note_path(ids[1]).read_text(encoding="utf-8", errors="replace")
+                texts.append(self.note_path(nid).read_text(encoding="utf-8", errors="replace"))
             except OSError:
-                gone.append(ids[1])
-        return {**note.closing, "holds": ids[1] if ids else "", "quotes": len(rft_reading.quotes_of(note.mine)),
-                "missing": rft_reading.quotes_missing(note.mine, text) if ids and ids[1] not in gone else [], "gone": gone, "ready": bool(ids) and not gone}
+                gone.append(nid)
+        return {**note.closing, "holds": ids[1] if ids else "", "also": list(ids[2]) if ids else [], "quotes": len(rft_reading.quotes_of(note.mine)),
+                "missing": rft_reading.quotes_missing(note.mine, "\n\n".join(texts)) if ids and not gone else [], "gone": gone, "ready": bool(ids) and not gone}
 
     def confirm_close(self, key: str) -> tuple[int, dict]:
         """The user confirms the close Claude asked for and could not make, because quotes of

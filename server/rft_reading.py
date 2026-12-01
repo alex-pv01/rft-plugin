@@ -64,7 +64,8 @@ SAYS = ("An impression has five parts, each under its heading and in this order:
 # a close that waits for the user, in the head: the processed line's outcome, and the day Claude asked
 CLOSING = rx(r"^close[ \t]+to[ \t]+confirm[ \t]*:[ \t]*(→.*?)[ \t]*\(asked[ \t]+([0-9]{4}-[0-9]{2}-[0-9]{2})\)[ \t]*\Z", True)
 # the notes a close's outcome names: the note it became, and the reference a direction cites
-OUTCOME_IDS = rx(r"^→[ \t]*([A-Za-z]+[0-9]+)(?:[ \t]*,[ \t]*citing[ \t]+([A-Za-z]+[0-9]+))?")
+OUTCOME_IDS = rx(r"^→[ \t]*([A-Za-z]+[0-9]+)(?:[ \t]*\([^()]*\))?(?:[ \t]*,[ \t]*citing[ \t]+([A-Za-z]+[0-9]+))?(?:[ \t]*,[ \t]*also[ \t]+([A-Za-z]+[0-9]+(?:[ \t]*,[ \t]*[A-Za-z]+[0-9]+)*))?")
+ID = rx(r"[A-Za-z]+[0-9]+")
 QUOTE = rx(r"^[ \t]*>[ \t]?(.*)\Z")
 BLANK = rx(r"^[ \t]*\Z")
 SCHEME = rx(r"^https?://", True)
@@ -221,11 +222,13 @@ class Note:
         return True
 
 
-def closing_ids(outcome: str) -> tuple[str, str] | None:
-    """The notes a close's outcome names: (the note the item became, the note the user's quotes go
-    into: the same, or the reference a direction cites). None when the outcome names none."""
+def closing_ids(outcome: str) -> tuple[str, str, tuple[str, ...]] | None:
+    """The notes a close's outcome names: (the note the item became, the note that holds the item,
+    which the user's quotes go into: the same, or the reference a direction cites; the notes an
+    insight of it went into, after `also`, which may hold a quote too, docs/adr/0010). None when
+    the outcome names none."""
     m = OUTCOME_IDS.match(outcome or "")
-    return (m.group(1), m.group(2) or m.group(1)) if m else None
+    return (m.group(1), m.group(2) or m.group(1), tuple(ID.findall(m.group(3) or ""))) if m else None
 
 
 def quotes_of(text: str) -> list[list[str]]:

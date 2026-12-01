@@ -136,9 +136,13 @@ class ReadingNoteFileTest(unittest.TestCase):
                 self.assertEqual(back.text(), case["text"], case["name"])
 
     def test_the_notes_a_close_names(self):
-        self.assertEqual(rft_reading.closing_ids("→ R02"), ("R02", "R02"))
-        self.assertEqual(rft_reading.closing_ids("→ R07 (literature entry)"), ("R07", "R07"))
-        self.assertEqual(rft_reading.closing_ids("→ D12, citing R15"), ("D12", "R15"))
+        self.assertEqual(rft_reading.closing_ids("→ R02"), ("R02", "R02", ()))
+        self.assertEqual(rft_reading.closing_ids("→ R07 (literature entry)"), ("R07", "R07", ()))
+        self.assertEqual(rft_reading.closing_ids("→ D12, citing R15"), ("D12", "R15", ()))
+        # the notes an insight of the item went into (docs/adr/0010), after each of the three
+        self.assertEqual(rft_reading.closing_ids("→ R07 (literature entry), also T01, E05"), ("R07", "R07", ("T01", "E05")))
+        self.assertEqual(rft_reading.closing_ids("→ R15, also T01"), ("R15", "R15", ("T01",)))
+        self.assertEqual(rft_reading.closing_ids("→ D12, citing R07, also E05"), ("D12", "R07", ("E05",)))
         self.assertIsNone(rft_reading.closing_ids("discarded: not for us"))
 
     def test_the_quotes_of_the_users_part_and_those_a_note_does_not_hold_as_on_the_plugins_side(self):

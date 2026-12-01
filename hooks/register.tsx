@@ -531,7 +531,7 @@ async function runTool($: EngineInterface, name: string, i: Record<string, unkno
       // the reading note is read before an outcome moves it, and given in the room the rest of the answer leaves:
       // one longer than that comes in parts, never cut for good (the file is closed to Claude by other means)
       const noteNow = reading ? await readingOf(io, loaded, link) : null
-      const closed = outcome ? [await closeWithNote(io, loaded, { link, outcome, note: str(i.note), cites: str(i.cites), reason: str(i.reason), today: today() })] : []
+      const closed = outcome ? [await closeWithNote(io, loaded, { link, outcome, note: str(i.note), cites: str(i.cites), also: strings(i.also), reason: str(i.reason), today: today() })] : []
       const room = limitOf(name) - [...said, ...closed].reduce((sum, t) => sum + t.length + 1, 0)
       return [...said, ...(noteNow ? [readingGiven(noteNow, whole(i.from), room)] : []), ...closed].join('\n')
     }

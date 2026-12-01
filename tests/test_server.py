@@ -1064,11 +1064,21 @@ class ServerTest(unittest.TestCase):
         f.write_text(waiting("R02"))
         status, got = self.reading(key)
         self.assertEqual((status, got["text"], got["closing"]), (200, "> kept\n\n> left out\n\nmine", {
-            "outcome": "\u2192 R02", "date": "2026-12-01", "holds": "R02", "quotes": 2, "missing": [["left out"]], "gone": [], "ready": True}))
+            "outcome": "\u2192 R02", "date": "2026-12-01", "holds": "R02", "also": [], "quotes": 2, "missing": [["left out"]], "gone": [], "ready": True}))
         self.assertEqual(json.loads(self.get("/api/inbox")[2])["notes"][key], {"mine": True, "impression": False, "closing": True})
         # a direction: the quotes are looked for in the reference it cites
         f.write_text(waiting("D01, citing R02"))
         self.assertEqual(self.reading(key)[1]["closing"]["holds"], "R02")
+        # an insight of the item went into another note, a quote with it (docs/adr/0010): looked for there too
+        exp = self.vault / "experiments" / "E03 Subset sizes.md"
+        exp.write_text(note("E03", "experiment", "running", "D01 Next idea", "Subset sizes") + "\n## Method\nAs in [[R02 Mixup at scale]].\n\n> left out\n")
+        self.addCleanup(exp.unlink, missing_ok=True)
+        f.write_text(waiting("R02, also E03"))
+        self.assertEqual({k: v for k, v in self.reading(key)[1]["closing"].items() if k in ("holds", "also", "missing", "gone", "ready")},
+                         {"holds": "R02", "also": ["E03"], "missing": [], "gone": [], "ready": True})
+        f.write_text(waiting("D01, citing R02, also E03, E08"))
+        self.assertEqual({k: v for k, v in self.reading(key)[1]["closing"].items() if k in ("holds", "also", "missing", "gone", "ready")},
+                         {"holds": "R02", "also": ["E03", "E08"], "missing": [], "gone": ["E08"], "ready": False})
         # a note it names is gone: shown so, and not confirmed
         f.write_text(waiting("R09"))
         self.assertEqual({k: v for k, v in self.reading(key)[1]["closing"].items() if k in ("gone", "ready", "missing")}, {"gone": ["R09"], "ready": False, "missing": []})
@@ -1089,14 +1099,14 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.write("POST", "/api/inbox", {"action": "close"})[0], 400)
 
     def test_reading_note_cases_step_by_step_the_users_side(self):
-        """Cases A to D of tests/fixtures/reading-note (scenarios.json; SCENARIOS.md says them in
+        """Cases A to E of tests/fixtures/reading-note (scenarios.json; SCENARIOS.md says them in
         words): every step of the user's, run against the files the step before it left, answers
         what the fixture says and leaves the files it says, and no other. Claude's steps are run by
         tests/reading.test.ts against the same file. The notes of the tree the steps before wrote
         are in the vault while it runs (a close the user confirms names one)."""
         today = time.strftime("%Y-%m-%d")
         scenarios = json.loads((Path(__file__).resolve().parent / "fixtures" / "reading-note" / "scenarios.json").read_text(encoding="utf-8"))
-        self.assertEqual(list(scenarios), ["A", "B", "C", "D"])
+        self.assertEqual(list(scenarios), ["A", "B", "C", "D", "E"])
         ran = 0
         for name, scenario in scenarios.items():
             states: list[dict] = []  # the files after each step
@@ -1138,7 +1148,7 @@ class ServerTest(unittest.TestCase):
                     now.update({f"Reading notes/{f.relative_to(folder).as_posix()}": f.read_text(encoding="utf-8") for f in folder.rglob("*") if f.is_file()})
                 self.assertEqual(now, vault_of(after), f"{name}{n}")
                 ran += 1
-        self.assertEqual(ran, 9)
+        self.assertEqual(ran, 10)
 
     # ------------------------------------------------------------ comments, suggestions, lock
 

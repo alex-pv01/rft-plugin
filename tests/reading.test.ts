@@ -269,7 +269,7 @@ describe('reading note: in a session', () => {
     expect(await tool($, { link, outcome: 'reference', note: 'D01' })).toBe('Not closed: D01 is a direction, not a reference.')
     expect(w.fs.read(NOTE)).toBe(mine)
     // the note paraphrases the quote: refused, and the close waits in the reading note's head for the user
-    expect(await tool($, { link, outcome: 'reference', note: 'R02' })).toBe(`Not closed: 1 of the user's 1 quote is not in R02 word for word, as quote lines (>). The first missing:\n${QUOTE}\nPut it in R02 as the user wrote it, then close the item. `
+    expect(await tool($, { link, outcome: 'reference', note: 'R02' })).toBe(`Not closed: 1 of the user's 1 quote is not in R02 word for word, as quote lines (>). The first missing:\n${QUOTE}\nPut it in R02 as the user wrote it, or with the insight it goes with in a note you name in also, then close the item. `
       + "If the user chose to leave it out, it stays out: this close (→ R02) now waits for them in the item's reading note, where they confirm it themselves in the tree view. Tell them so.")
     const waiting = `${HEAD}Close to confirm: → R02 (asked ${today()})\n\n## My reading\n\n${MINE}\n`
     expect([w.fs.read(INBOX), w.fs.read(NOTE)]).toEqual([`${LINE} · read 2026-11-24\n${OTHER}\n`, waiting])
@@ -361,16 +361,16 @@ describe('reading note: in a session', () => {
   })
 })
 
-// Cases A to D of tests/fixtures/reading-note (scenarios.json; SCENARIOS.md says them in
+// Cases A to E of tests/fixtures/reading-note (scenarios.json; SCENARIOS.md says them in
 // words): every step of Claude's, run against the files the step before it left, answers what the
 // fixture says and leaves the files it says, and no other. The user's steps are run by
 // tests/test_server.py against the same file.
-describe('reading note: the four cases, step by step (Claude\'s side)', () => {
+describe('reading note: the five cases, step by step (Claude\'s side)', () => {
   type Step = { who: string; does: string; after?: number; tool?: Record<string, unknown>; says?: string[]; never?: string[]; files?: Record<string, string | null> }
   const scenarios = SCENARIOS as unknown as Record<string, { title: string; steps: Step[] }>
 
-  test('the fixture has the four cases, each with steps of both', () => {
-    expect(Object.keys(scenarios)).toEqual(['A', 'B', 'C', 'D'])
+  test('the fixture has the five cases, each with steps of both', () => {
+    expect(Object.keys(scenarios)).toEqual(['A', 'B', 'C', 'D', 'E'])
     for (const s of Object.values(scenarios)) expect(new Set(s.steps.map(x => x.who))).toEqual(new Set(['given', 'user', 'claude']))
   })
 

@@ -750,7 +750,7 @@ def process_prompt(item: dict, parts, chars: int, reading_dir: str, inbox: str) 
         "<brief>",
         "one line: what the item claims",
         "one line: which notes of the tree it touches, by id",
-        "one line: the one outcome you recommend (reference, literature entry, direction, discard or later), with where it would go",
+        "one line: the one outcome you recommend (literature entry, reference, direction, discard or later), with where it would go (first an entry in a literature note of the tree, else in a new literature note on its topic) and the notes its insights would go into",
         "</brief>",
         "",
         f"The impression has these {len(parts)} parts, each under its heading, in this order, none empty, and is about one screen: "

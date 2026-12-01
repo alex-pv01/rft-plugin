@@ -620,9 +620,10 @@ export async function saveBrief(io: Io, loaded: Loaded, link: string, brief: str
 }
 
 /** What the user may decide for a processed item; Claude recommends one and only the user picks. */
-export const OUTCOMES = ['reference', 'literature entry', 'direction', 'discard', 'later'] as const
+export const OUTCOMES = ['literature entry', 'reference', 'direction', 'discard', 'later'] as const
 export type Outcome = (typeof OUTCOMES)[number]
-export type CloseInput = { link: string; outcome: string; note?: string; cites?: string; reason?: string; today: string }
+/** `also`: the other notes an insight of the item went into (a definition, a method, a number), once the user accepted it. */
+export type CloseInput = { link: string; outcome: string; note?: string; cites?: string; also?: string[]; reason?: string; today: string }
 
 /** An outcome as it was said: `discarded` is discard, `literature` a literature entry; any other word is itself. */
 export function outcomeOf(given: string): string {
@@ -635,14 +636,35 @@ const A = (type: string) => `${/^[aeiou]/.test(type) ? 'an' : 'a'} ${type}`
 /** An outcome that writes to the tree: the item becomes, or goes into, a note of it. */
 export type TreeOutcome = 'reference' | 'literature entry' | 'direction'
 
+/** Whether note `id` links note `to`, in its refs or by a wikilink in its text. */
+const links = (loaded: Loaded, id: string, to: string) => (loaded.tree.nodes[id]!.refs ?? []).includes(to) || (loaded.texts[id] ?? '').includes(`[[${loaded.tree.nodes[to]!.name}`)
+
 /**
  * What closing an item with an outcome that writes to the tree would write, once its notes are
  * checked: `line`, the processed line's outcome (`→ R15`, `→ R07 (literature entry)`, `→ D12,
- * citing R15`); `holds`, the note the user's quotes go into (the reference, the literature note,
- * the reference the direction cites); `advice`, what Claude may still fix. InboxError, in Claude's
- * words, when a note is missing or of another kind.
+ * citing R15`, each with `, also T01, E05` when insights of the item went into other notes);
+ * `holds`, the note that holds the item, which the user's quotes go into (the reference, the
+ * literature note, the reference the direction cites); `also`, those other notes, by id, which
+ * may hold a quote that goes with an insight (docs/adr/0010); `advice`, what Claude may still
+ * fix. InboxError, in Claude's words, when a note is missing or of another kind.
  */
-export function closingOf(loaded: Loaded, item: InboxItem, outcome: TreeOutcome, input: Pick<CloseInput, 'note' | 'cites'>): { line: string; holds: string; advice: string } {
+export function closingOf(loaded: Loaded, item: InboxItem, outcome: TreeOutcome, input: Pick<CloseInput, 'note' | 'cites' | 'also'>): { line: string; holds: string; also: string[]; advice: string } {
+  const base = closingBase(loaded, item, outcome, input)
+  const also: string[] = []
+  for (const given of (input.also ?? []).map(s => s.trim()).filter(Boolean)) {
+    const id = resolveId(loaded.tree, given)
+    if (!id) throw new InboxError(`Not closed: there is no note ${given}. Name in also only the notes an insight of the item was written into, by id.`)
+    if (id !== base.became && id !== base.holds && !also.includes(id)) also.push(id)
+  }
+  const unlinked = also.filter(id => !links(loaded, id, base.holds))
+  const advice = base.advice + (unlinked.length
+    ? ` ${unlinked.join(', ')} ${unlinked.length === 1 ? 'does' : 'do'} not link ${base.holds}: cite it where the insight is written, so that the insight says where it came from.`
+    : '')
+  return { line: also.length ? `${base.line}, also ${also.join(', ')}` : base.line, holds: base.holds, also, advice }
+}
+
+/** closingOf without the insights: `became`, the note the outcome names (note). */
+function closingBase(loaded: Loaded, item: InboxItem, outcome: TreeOutcome, input: Pick<CloseInput, 'note' | 'cites'>): { line: string; became: string; holds: string; advice: string } {
   const { nodes } = loaded.tree
   const noteOf = (given: string | undefined, field: string, what: string) => {
     const id = resolveId(loaded.tree, given?.trim())
@@ -659,22 +681,22 @@ export function closingOf(loaded: Loaded, item: InboxItem, outcome: TreeOutcome,
     if (n.type !== 'reference') throw new InboxError(`Not closed: ${id} is ${A(n.type)}, not a reference.`)
     if (isLiterature(n)) throw new InboxError(`Not closed: ${id} is a literature note. An item added to it as one of its papers has the outcome "literature entry"; the outcome reference names a reference note of the item alone.`)
     const advice = linksIn(sourceOf(loaded.texts[id] ?? '')).includes(item.key) ? '' : ` ${id}'s Source does not name this link (${item.url}): add it there, so that the link is known as ${id}'s when it is saved again.`
-    return { line: `→ ${id}`, holds: id, advice }
+    return { line: `→ ${id}`, became: id, holds: id, advice }
   }
   if (outcome === 'literature entry') {
     const id = noteOf(input.note, 'note', 'the literature note the item was added to')
     const n = nodes[id]!
     if (!isLiterature(n)) throw new InboxError(`Not closed: ${id} is ${n.type === 'reference' ? 'a reference of one source' : A(n.type)}, not a literature note (a reference tagged literature, with its papers in a Papers section).`)
     const advice = linksIn(loaded.texts[id] ?? '').includes(item.key) ? '' : ` ${id} does not name this link (${item.url}): check that its entry is in the Papers section, with the link.`
-    return { line: `→ ${id} (literature entry)`, holds: id, advice }
+    return { line: `→ ${id} (literature entry)`, became: id, holds: id, advice }
   }
   const id = noteOf(input.note, 'note', 'the direction the item sparked')
   const n = nodes[id]!
   if (n.type !== 'direction') throw new InboxError(`Not closed: ${id} is ${A(n.type)}, not a direction.`)
-  const ref = noteOf(input.cites, 'cites', 'the reference note of the item, which the direction cites')
-  if (nodes[ref]!.type !== 'reference') throw new InboxError(`Not closed: ${ref} is ${A(nodes[ref]!.type)}, not a reference. A direction from an item cites the reference note of the item (cites).`)
-  const advice = (n.refs ?? []).includes(ref) || (loaded.texts[id] ?? '').includes(`[[${nodes[ref]!.name}`) ? '' : ` ${id} does not link ${ref}: add it to its refs, so that the direction cites what it came from.`
-  return { line: `→ ${id}, citing ${ref}`, holds: ref, advice }
+  const ref = noteOf(input.cites, 'cites', 'the note that holds the item (its literature note, or its reference note), which the direction cites')
+  if (nodes[ref]!.type !== 'reference') throw new InboxError(`Not closed: ${ref} is ${A(nodes[ref]!.type)}, not a reference. A direction from an item cites the note that holds the item (cites): its literature note, or its reference note.`)
+  const advice = links(loaded, id, ref) ? '' : ` ${id} does not link ${ref}: add it to its refs, so that the direction cites what it came from.`
+  return { line: `→ ${id}, citing ${ref}`, became: id, holds: ref, advice }
 }
 
 /**
@@ -687,6 +709,9 @@ export async function closeItem(io: Io, loaded: Loaded, input: CloseInput): Prom
   const vault = loaded.config.vault
   const outcome = outcomeOf(input.outcome) as Outcome
   if (!(OUTCOMES as readonly string[]).includes(outcome)) throw new InboxError(`Not closed: an outcome is ${OUTCOMES.slice(0, -1).join(', ')} or ${OUTCOMES[OUTCOMES.length - 1]}, and "${oneLine(input.outcome)}" is none of them.`)
+  if ((outcome === 'discard' || outcome === 'later') && (input.also ?? []).some(s => s.trim())) {
+    throw new InboxError(`Not closed: also names the notes an insight of the item went into, with an outcome that writes the item to the tree (literature entry, reference or direction), and ${outcome} writes nothing there.`)
+  }
   const { box, item } = await itemAt(io, vault, input.link)
   const name = itemName(item)
   if (outcome === 'later') return `Left in the inbox for later: ${name}${item.brief ? `, with its brief (${item.brief.date})` : ', with no brief'}. Nothing closed.`
@@ -746,7 +771,7 @@ export function processPrompt(m: string, item: InboxItem): string {
     + 'This is your own reading, written before you see mine. Read the item itself, the page or the paper at its link, with the tools you have (for an arXiv paper, the abstract page and as much of the paper as the impression needs). '
     + `Read it from the item alone${item.brief ? `, and again: its brief of ${item.brief.date} is replaced by this reading's` : ''}, also when it is already an entry of a literature note, and do not open its reading note's file: my part of it is closed to you until I mark the item as read.\n\n`
     + `Then save your impression with ${tool}impression}: five parts under their headings, about one screen. ### Claims; ### How; ### Key results, with their numbers and where they are in the item (table, figure, section); ### Bearing on, the notes of the tree it bears on, by id (rft_search and rft_map find them); ### Left open. `
-    + `Then save its brief with ${tool}brief}: at most three lines, what it claims, which notes of the tree it touches, and the one outcome you recommend, with where it would go. Give me the brief in the chat and stop there: no outcome is picked now and nothing is written to the tree. I read the item myself and mark it as read; the discussion starts then.\n\n`
+    + `Then save its brief with ${tool}brief}: at most three lines, what it claims, which notes of the tree it touches, and the one outcome you recommend, with where it would go (first an entry in a literature note of the tree, else in a new literature note on its topic) and the notes its insights would go into. Give me the brief in the chat and stop there: no outcome is picked now and nothing is written to the tree. I read the item myself and mark it as read; the discussion starts then.\n\n`
     + 'If you cannot read it (a paywall, a dead link, a page that needs a login), say so and save no impression and no brief: never write one from the title or from what you remember of the paper. Offer me to discard it, to leave it for later, or to give you the path of its PDF in the vault.'
 }
 
@@ -762,8 +787,9 @@ export function discussPrompt(m: string, item: InboxItem): string {
   return `Discuss this inbox item with me (read ${cite(m, 'inbox', 'Discussing an item')} first): ${itemName(item)}${about ? ` (${about})` : ''}. I have read it and marked it as read${item.read ? ` (${item.read})` : ''}.\n\n`
     + `First call ${tool}reading: true}: it gives your impression and, now that the item is marked as read, my part of its reading note, my quotes and my own lines, which you see for the first time. `
     + `If it answers that there is no impression yet, read the item itself, from the item alone, save your impression with ${tool}impression} (and its brief with ${tool}brief}), then ask again: your reading is written before you see mine.\n\n`
-    + 'Then tell me where the two readings differ: what I kept that you passed over, what you found that I did not note, and what we read differently. Recommend one outcome (reference, literature entry, direction, discard or later) and wait: write nothing to the tree until I pick. '
-    + `When I pick, my quotes go into the tree word for word, as quote lines (>), never paraphrased; my own lines you may rephrase, but propose the wording here first and write it only once I accept. Never edit my part of the reading note. Then close the item with ${tool}outcome, ...}.`
+    + 'Then tell me where the two readings differ: what I kept that you passed over, what you found that I did not note, and what we read differently. Recommend one outcome (literature entry, reference, direction, discard or later): first a short entry in a literature note of the tree, else in a new literature note on its topic, a reference note of its own only if I ask for one. '
+    + 'List the insights (a definition, a method, a number) that would go into other notes of the tree, each with its note and the line you would write, citing the note that holds the item, and wait: write nothing to the tree until I pick the outcome and accept each insight. '
+    + `When I pick, my quotes go into the tree word for word, as quote lines (>), never paraphrased; my own lines you may rephrase, but propose the wording here first and write it only once I accept. Never edit my part of the reading note. Then close the item with ${tool}outcome, ...}, naming in also the notes the insights I accepted went into.`
 }
 
 /** What `/rft-inbox <link> [reading priority] [why]` was given: a first word that is a reading priority is one, the rest is the why. */

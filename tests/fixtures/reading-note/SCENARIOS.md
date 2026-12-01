@@ -1,4 +1,4 @@
-# Reading notes: the four cases, step by step
+# Reading notes: the five cases, step by step
 
 Written from tests/fixtures/reading-note/scenarios.json by to_ts.py: edit that file, not this one.
 
@@ -7,6 +7,8 @@ Case C was written again on 2026-11-27, when a discard came to keep the item and
 (docs/adr/0007): it was "a discard after quoting asks first". The user has not read the new C yet.
 Case D, and steps A9 and A11, were written on 2026-12-01, when a close refused for quotes came to wait for
 the user and a close came to keep the reading note (docs/adr/0009). The user has not read them yet.
+Case E was written on 2026-12-01, when a paper came to go into a literature note first and its insights into
+other notes, named in the close (docs/adr/0010). The user agreed to its cases in the chat, not yet to this text.
 
 Each step says who acts and what happens, the call it is tested with, what the answer must say, and the
 files it changes, as they are after it. `{today}` is the day the test runs. A step of the user's is run
@@ -888,7 +890,7 @@ Whether the 1% result is the model or the schedule: only one schedule was tried.
 Opens the item's reading note. The view shows the close that waits, and the quote R02 does not hold.
 
 - Asked: `GET /api/reading?key=arxiv%3A2406.01234` `{}`
-- Answered: 200, with `{"text": "> The gain vanishes below 1k images (Sec. 4.2)\n\nSame subset sizes as E02?\n\n> We find mixup complementary to RandAugment at every scale (Table 3)", "closing": {"outcome": "→ R02", "date": "{today}", "holds": "R02", "quotes": 2, "missing": [["We find mixup complementary to RandAugment at every scale (Table 3)"]], "gone": [], "ready": true}}`
+- Answered: 200, with `{"text": "> The gain vanishes below 1k images (Sec. 4.2)\n\nSame subset sizes as E02?\n\n> We find mixup complementary to RandAugment at every scale (Table 3)", "closing": {"outcome": "→ R02", "date": "{today}", "holds": "R02", "also": [], "quotes": 2, "missing": [["We find mixup complementary to RandAugment at every scale (Table 3)"]], "gone": [], "ready": true}}`
 - Files: none changes
 
 ### D4. The user, on the page
@@ -957,3 +959,248 @@ Back in the chat, Claude asks for the reading note: the item is processed, as Cl
 - The answer says: "Not in the inbox any more: Mixup at scale (https://arxiv.org/abs/2406.01234) was processed on {today} (R02)."
 - The answer never says: "RandAugment"
 - Files: none changes
+
+## E. A paper into a literature note, an insight into another note with a quote: the close names it (also)
+
+### E0. Given
+
+The user read the paper, quoted it twice and marked it as read; Claude's impression was saved before that.
+
+
+`Inbox.md`
+
+```markdown
+# Inbox
+
+- [Mixup at scale](https://arxiv.org/abs/2406.01234) — maybe relevant to D01 · high · added 2026-11-16 · read 2026-11-30
+```
+
+`Reading notes/arxiv-2406.01234.md`
+
+```markdown
+# Mixup at scale
+<https://arxiv.org/abs/2406.01234>
+
+## My reading
+
+> The gain vanishes below 1k images (Sec. 4.2)
+
+Same subset sizes as E02?
+
+> The mixing strength is tuned per subset size, from 0.1 to 1.0 (Sec. 3.1)
+
+## Claude's impression (2026-11-29)
+
+### Claims
+
+Mixup still improves top-1 accuracy at ViT-H scale, and the gain grows as labelled data shrinks down to 10% of ImageNet.
+
+### How
+
+ViT-B/L/H trained on ImageNet subsets of 1%, 10% and 100%, with and without mixup, three seeds each.
+
+### Key results
+
+- +1.2 top-1 for ViT-H at 10% of the data (Table 3)
+- no gain at 1% (Fig. 4)
+
+### Bearing on
+
+D01: the same question at larger scale. E02 uses the 10% subset.
+
+### Left open
+
+Whether the 1% result is the model or the schedule: only one schedule was tried.
+```
+
+### E1. Given
+
+The discussion. Claude recommends a short entry in R03, the tree's literature note on mixup, and lists two insights: the per-subset tuning of the mixing strength for E02's Method, and the 1% result for D01. The user picks the literature entry and accepts the first insight alone, their second quote with it. Claude writes the entry in R03 with the first quote, and the insight in E02 with the second, citing R03.
+
+
+`references/R03 Literature on mixup.md`
+
+```markdown
+---
+id: R03
+type: reference
+status: done
+date: 2026-11-20
+parent: "[[D01 A better variant]]"
+children: []
+tags: [demo, reference, literature, done]
+---
+
+# R03 · Literature on mixup
+
+**Parent:** [[D01 A better variant]]
+**Status:** done · **Date:** 2026-11-20
+
+## Search
+Started from the inbox on 2026-11-20, no search run.
+
+## Papers
+
+### 2017 Zhang — mixup: Beyond empirical risk minimization
+https://arxiv.org/abs/1710.09412
+Trains on convex combinations of pairs of examples and their labels.
+
+### 2024 Doe — Mixup at scale
+https://arxiv.org/abs/2406.01234
+Mixup still helps at ViT-H scale, most at 10% of the labels (+1.2 top-1, Table 3); no gain at 1% (Fig. 4). Bears on D01 and E02.
+
+> The gain vanishes below 1k images (Sec. 4.2)
+
+## Synthesis
+Mixup helps most with little labelled data, down to a point.
+
+## Relevance
+D01 asks the same question on our subsets.
+
+## Children in the tree
+```
+
+`experiments/E02 Variant run.md`
+
+```markdown
+---
+id: E02
+type: experiment
+status: running
+date: 2026-11-10
+parent: "[[D01 A better variant]]"
+children: []
+tags: [demo, experiment, running]
+---
+
+# E02 · Variant run
+
+**Parent:** [[D01 A better variant]]
+**Status:** running · **Date:** 2026-11-10
+
+## Method
+The variant on the 10% subset, three seeds.
+
+The mixing strength is tuned per subset size, as in 2024 Doe ([[R03 Literature on mixup]]):
+
+> The mixing strength is tuned per subset size, from 0.1 to 1.0 (Sec. 3.1)
+
+## Children in the tree
+```
+
+### E2. Claude, with `rft_inbox`
+
+Claude closes the item without naming E02: refused, as R03 does not hold the second quote. The close waits in the reading note's head.
+
+- Asked: `rft_inbox {"link": "https://arxiv.org/abs/2406.01234", "outcome": "literature entry", "note": "R03"}`
+- The answer says: "Not closed: 1 of the user's 2 quotes is not in R03 word for word, as quote lines (>)."
+- The answer says: "or with the insight it goes with in a note you name in also"
+- The answer says: "this close (→ R03 (literature entry)) now waits for them"
+- Files: only these change
+
+`Reading notes/arxiv-2406.01234.md`
+
+```markdown
+# Mixup at scale
+<https://arxiv.org/abs/2406.01234>
+Close to confirm: → R03 (literature entry) (asked {today})
+
+## My reading
+
+> The gain vanishes below 1k images (Sec. 4.2)
+
+Same subset sizes as E02?
+
+> The mixing strength is tuned per subset size, from 0.1 to 1.0 (Sec. 3.1)
+
+## Claude's impression (2026-11-29)
+
+### Claims
+
+Mixup still improves top-1 accuracy at ViT-H scale, and the gain grows as labelled data shrinks down to 10% of ImageNet.
+
+### How
+
+ViT-B/L/H trained on ImageNet subsets of 1%, 10% and 100%, with and without mixup, three seeds each.
+
+### Key results
+
+- +1.2 top-1 for ViT-H at 10% of the data (Table 3)
+- no gain at 1% (Fig. 4)
+
+### Bearing on
+
+D01: the same question at larger scale. E02 uses the 10% subset.
+
+### Left open
+
+Whether the 1% result is the model or the schedule: only one schedule was tried.
+```
+
+### E3. The user, on the page
+
+Opens the item's reading note. The view shows the close that waits, and the quote R03 does not hold.
+
+- Asked: `GET /api/reading?key=arxiv%3A2406.01234` `{}`
+- Answered: 200, with `{"closing": {"outcome": "→ R03 (literature entry)", "date": "{today}", "holds": "R03", "also": [], "quotes": 2, "missing": [["The mixing strength is tuned per subset size, from 0.1 to 1.0 (Sec. 3.1)"]], "gone": [], "ready": true}}`
+- Files: none changes
+
+### E4. Claude, with `rft_inbox`
+
+Claude closes the item again, naming E02 in also: the second quote is there, with its insight. The item leaves the inbox for one line that names R03 and E02, and its reading note is kept in Processed/ without the close that waited.
+
+- Asked: `rft_inbox {"link": "https://arxiv.org/abs/2406.01234", "outcome": "literature entry", "note": "R03", "also": ["E02"]}`
+- The answer says: "Closed: Mixup at scale (https://arxiv.org/abs/2406.01234) → R03 (literature entry), also E02."
+- The answer says: "the user's quotes are in R03 and E02."
+- The answer never says: "does not link"
+- Files: only these change
+
+`Inbox.md`
+
+```markdown
+# Inbox
+
+## Processed
+
+- {today} [Mixup at scale](https://arxiv.org/abs/2406.01234) → R03 (literature entry), also E02
+```
+
+`Reading notes/arxiv-2406.01234.md`: no longer there
+
+`Reading notes/Processed/arxiv-2406.01234.md`
+
+```markdown
+# Mixup at scale
+<https://arxiv.org/abs/2406.01234>
+
+## My reading
+
+> The gain vanishes below 1k images (Sec. 4.2)
+
+Same subset sizes as E02?
+
+> The mixing strength is tuned per subset size, from 0.1 to 1.0 (Sec. 3.1)
+
+## Claude's impression (2026-11-29)
+
+### Claims
+
+Mixup still improves top-1 accuracy at ViT-H scale, and the gain grows as labelled data shrinks down to 10% of ImageNet.
+
+### How
+
+ViT-B/L/H trained on ImageNet subsets of 1%, 10% and 100%, with and without mixup, three seeds each.
+
+### Key results
+
+- +1.2 top-1 for ViT-H at 10% of the data (Table 3)
+- no gain at 1% (Fig. 4)
+
+### Bearing on
+
+D01: the same question at larger scale. E02 uses the 10% subset.
+
+### Left open
+
+Whether the 1% result is the model or the schedule: only one schedule was tried.
+```

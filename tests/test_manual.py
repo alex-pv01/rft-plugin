@@ -82,7 +82,7 @@ class Manual(unittest.TestCase):
     def test_the_inbox_part_says_what_each_outcome_writes(self):
         """The outcomes as the plugin has them (hooks/lib/inbox.ts) and as rft_inbox offers them: each a row of the part's table."""
         outcomes = re.findall(r"'([a-z ]+)'", re.search(r'export const OUTCOMES = \[([^\]]+)\]', text(ROOT / 'hooks/lib/inbox.ts')).group(1))
-        self.assertEqual(outcomes, ['reference', 'literature entry', 'direction', 'discard', 'later'])
+        self.assertEqual(outcomes, ['literature entry', 'reference', 'direction', 'discard', 'later'])
         spec = text(ROOT / 'hooks/lib/specs.ts')
         self.assertIn("outcome: { type: 'string', enum: [" + ', '.join(f"'{o}'" for o in outcomes) + ']', spec)
         body = text(MANUAL / 'inbox.md')

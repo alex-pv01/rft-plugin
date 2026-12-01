@@ -320,7 +320,7 @@ describe('inbox: in a session', () => {
     const w = await session($, on, INBOX_MD)
     // behind ToolSearch, and with no way to give a reading priority
     expect(w.deferred).toContain('rft_inbox')
-    expect(Object.keys((w.specs.rft_inbox!.inputSchema as { properties: object }).properties)).toEqual(['link', 'why', 'title', 'impression', 'brief', 'reading', 'from', 'outcome', 'note', 'cites', 'reason', 'restore'])
+    expect(Object.keys((w.specs.rft_inbox!.inputSchema as { properties: object }).properties)).toEqual(['link', 'why', 'title', 'impression', 'brief', 'reading', 'from', 'outcome', 'note', 'cites', 'also', 'reason', 'restore'])
     expect(await tool($)).toBe(inboxReport(readInbox(INBOX_MD)))
     expect(w.fs.read(FILE)).toBe(INBOX_MD)
 
@@ -409,11 +409,15 @@ describe('inbox: in a session', () => {
       [{ outcome: 'literature entry', note: 'D01' }, 'Not closed: D01 is a direction, not a literature note (a reference tagged literature, with its papers in a Papers section).'],
       [{ outcome: 'literature entry' }, 'Not closed: the outcome literature entry names the literature note the item was added to (note). Make it first (rft_add_node), then close the item with its id.'],
       [{ outcome: 'direction', note: 'R01' }, 'Not closed: R01 is a reference, not a direction.'],
-      [{ outcome: 'direction', note: 'D01' }, 'Not closed: the outcome direction names the reference note of the item, which the direction cites (cites). Make it first (rft_add_node), then close the item with its id.'],
-      [{ outcome: 'direction', note: 'D01', cites: 'E01' }, 'Not closed: E01 is an experiment, not a reference. A direction from an item cites the reference note of the item (cites).'],
+      [{ outcome: 'direction', note: 'D01' }, 'Not closed: the outcome direction names the note that holds the item (its literature note, or its reference note), which the direction cites (cites). Make it first (rft_add_node), then close the item with its id.'],
+      [{ outcome: 'direction', note: 'D01', cites: 'E01' }, 'Not closed: E01 is an experiment, not a reference. A direction from an item cites the note that holds the item (cites): its literature note, or its reference note.'],
       [{ outcome: 'direction', note: 'D09', cites: 'R01' }, 'Not closed: there is no note D09. Make the direction the item sparked first (rft_add_node), then close the item with its id.'],
       [{ outcome: 'discard' }, 'Not closed: a discard gives its reason in one line (reason): the user reads it later to know why they passed on the item.'],
-      [{ outcome: 'archive' }, 'Not closed: an outcome is reference, literature entry, direction, discard or later, and "archive" is none of them.'],
+      [{ outcome: 'archive' }, 'Not closed: an outcome is literature entry, reference, direction, discard or later, and "archive" is none of them.'],
+      // the notes the insights went into (docs/adr/0010): each a note of the tree, and only with an outcome that writes the item there
+      [{ outcome: 'literature entry', note: 'R02', also: ['E02', 'T09'] }, 'Not closed: there is no note T09. Name in also only the notes an insight of the item was written into, by id.'],
+      [{ outcome: 'discard', reason: 'x', also: ['E02'] }, 'Not closed: also names the notes an insight of the item went into, with an outcome that writes the item to the tree (literature entry, reference or direction), and discard writes nothing there.'],
+      [{ outcome: 'later', also: 'E02' }, 'Not closed: also names the notes an insight of the item went into, with an outcome that writes the item to the tree (literature entry, reference or direction), and later writes nothing there.'],
     ] as const) {
       expect({ input, text: await tool($, { link, ...input }) }).toEqual({ input, text: said })
     }
@@ -436,6 +440,20 @@ describe('inbox: in a session', () => {
     const entry = await tool($, { link, outcome: 'literature entry', note: 'R02' })
     expect(entry).toBe(`Closed: Mixup at scale (https://arxiv.org/abs/2406.01234) → R02 (literature entry). It is under Processed in Inbox.md, dated ${day} (it was in the inbox 2 times: all are closed). The inbox is empty.`)
     expect(w.fs.read(FILE)).toBe(`## Processed\n\n- ${day} [Mixup at scale](https://arxiv.org/abs/2406.01234) → R02 (literature entry)\n- ${day} https://arxiv.org/abs/2406.01234 → R02 (literature entry)\n\n${keptLines}`)
+  })
+
+  test('the notes the insights of an item went into: named once each in the processed line, and each asked to cite the note that holds the item', async ($, on) => {
+    const w = await session($, on, `${ITEM}\n${OTHER}\n`)
+    w.fs.write('vault/references/R02 Literature on mixup.md', note('R02', 'reference', 'done', D00, 'Literature on mixup').replace('tags: [demo, reference, done]', 'tags: [demo, reference, literature, done]').replace('## Idea\nText of R02.', '## Papers\n### 2024 Doe — Mixup at scale\nhttps://arxiv.org/abs/2406.01234'))
+    const e02 = [...w.fs.files.keys()].find(p => p.includes('experiments/E02 '))!
+    w.fs.write(e02, `${w.fs.read(e02)}\n## Method\nThe mixing strength tuned per subset size, as in 2024 Doe ([[R02 Literature on mixup]]).\n`)
+    // by id, in small letters or by name; the note that holds the item, a note given twice and an empty one are left out
+    const said = await tool($, { link: '2406.01234', outcome: 'literature entry', note: 'R02', also: ['E02', 'R02', ' e02 ', 'D01 A better variant', ''] })
+    const day = /dated (\d{4}-\d{2}-\d{2})/.exec(said)![1]!
+    expect(said).toBe(`Closed: Mixup at scale (https://arxiv.org/abs/2406.01234) → R02 (literature entry), also E02, D01. It is under Processed in Inbox.md, dated ${day}. Inbox: 1 item. D01 does not link R02: cite it where the insight is written, so that the insight says where it came from.`)
+    expect(w.fs.read(FILE)).toBe(`${OTHER}\n\n## Processed\n\n- ${day} [Mixup at scale](https://arxiv.org/abs/2406.01234) → R02 (literature entry), also E02, D01\n`)
+    // known from then on as processed, with the note that holds it
+    expect(await tool($, { link: 'arXiv:2406.01234' })).toBe(`Already processed on ${day} (R02 (literature entry), also E02, D01): Mixup at scale (https://arxiv.org/abs/2406.01234). Nothing added.`)
   })
 
   test('a discarded item is kept whole and only the user brings it back: a link met again is said to be discarded, restore and /rft-inbox return it as it was', async ($, on) => {

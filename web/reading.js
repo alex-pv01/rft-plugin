@@ -70,9 +70,11 @@
       const what = gone.length ? `${gone.join(', ')} ${gone.length === 1 ? 'is' : 'are'} no longer in the tree` : 'it names no note of the tree'
       return { text: `Claude asked to close it ${c.outcome}, but ${what}: ask Claude to close it again.`, left: '', can: false }
     }
+    // the note that holds the item, and those its insights went into, which may hold a quote too
+    const where = [c.holds, ...(c.also || [])]
     const said = m
-      ? ` ${m} of your ${n} ${n === 1 ? 'quote' : 'quotes'} ${m === 1 ? 'is' : 'are'} not in ${c.holds}: ${m === 1 ? 'it stays' : 'they stay'} here, in the reading note kept with the item.`
-      : ` Your quotes are all in ${c.holds} now.`
+      ? ` ${m} of your ${n} ${n === 1 ? 'quote' : 'quotes'} ${m === 1 ? 'is' : 'are'} not in ${where.join(' or ')}: ${m === 1 ? 'it stays' : 'they stay'} here, in the reading note kept with the item.`
+      : ` Your quotes are all in ${where.length > 1 ? `the notes it names (${where.join(', ')})` : c.holds} now.`
     return { text: `Claude's close waits for you: ${c.outcome}.${said}`, left: missing.map(q => q.map(l => (l ? `> ${l}` : '>')).join('\n')).join('\n\n'), can: true }
   }
 
