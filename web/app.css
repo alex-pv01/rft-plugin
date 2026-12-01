@@ -1582,3 +1582,12 @@ dialog.agent-setup::backdrop { background: rgb(0 0 0 / 0.35); }
 .agent-msg { min-height: 1.3em; margin: 8px 0 0; font-size: 0.92em; }
 .agent-path { font-size: 0.85em; overflow-wrap: anywhere; }
 @media (pointer: coarse) { dialog.agent-setup input, dialog.agent-setup select, dialog.agent-setup button { min-height: 44px; font-size: 16px; } }
+
+/* the drawer's status menu: in the note's line, quiet until pointed at */
+.status-pick { font: inherit; color: inherit; background: transparent; border: 1px solid transparent; border-radius: 4px;
+  padding: 0 2px; margin: 0 -2px; cursor: pointer; max-width: 12em; field-sizing: content; }
+.status-pick:hover:not(:disabled), .status-pick:focus-visible { border-color: var(--line); color: var(--fg); }
+.status-pick:disabled { cursor: default; opacity: 1; }
+@media (max-width: 700px), (pointer: coarse) {
+  .status-pick { min-height: 44px; font-size: 16px; padding: 0 8px; margin: 0; border-color: var(--line); border-radius: 22px; }
+}

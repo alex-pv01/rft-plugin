@@ -6,7 +6,7 @@ import type { Engine } from 'claude-code/testing'
 import { describe, expect, mock, test } from 'claude-code/testing'
 
 import { isLocked } from '../hooks/lib/comments'
-import { addNode, loadActive, setType, today } from '../hooks/lib/ops'
+import { addNode, loadActive, setStatus, setType, today } from '../hooks/lib/ops'
 import { CWD, D00, D01, E01, E02, MemoryFs, WEB_FILES, demoAt, demoFiles, paneProps, world } from './fixture'
 
 const SURFACES = ['terminal', 'desktop'] as const
@@ -701,6 +701,61 @@ describe('web view', () => {
     await until(() => w.fs.read(path).includes('status: review'))
     expect(isLocked(w.fs.read(path))).toBe(false)
     expect(w.fs.read(path)).toContain('to review, by the user')
+  })
+
+  test('a status set in the tree view\'s menu is the change rft_set_status makes, with no model turn; a locked note changes too', async ($, on) => {
+    mock.clock(on)
+    const files = demoFiles()
+    const path = `vault/experiments/${E02}.md`
+    files[path] = files[path]!.replace('\n---\n', '\nlocked: true\n---\n')
+    const w = world(on, files)
+    const srv = fakeServer(on)
+    const prompts: string[] = []
+    on('prompt.submit', (_$, e) => { prompts.push(String(e.text)); return { text: e.text } as never })
+    await $.session.start({ cwd: CWD, source: 'startup' } as never)
+    await $.command.run(RUN(''))
+    const ref = new MemoryFs(files)
+    await setStatus(ref.io(), await loadActive(ref.io()), 'E02', 'done', undefined, undefined, today())
+    srv.print(`RFT_SET_STATUS ${JSON.stringify({ id: 'E02', status: 'done' })}\n`)
+    await until(() => w.fs.read(path).includes('status: done'))
+    expect(texts(w.fs)).toEqual(texts(ref))
+    expect(isLocked(w.fs.read(path))).toBe(true)
+    expect(prompts).toEqual([])
+    expect(w.toasts).toEqual([])
+    // verified and review are Verify's: refused, nothing written
+    const before = texts(w.fs)
+    srv.print(`RFT_SET_STATUS ${JSON.stringify({ id: 'E02', status: 'verified' })}\n`)
+    await until(() => w.toasts.length > 0)
+    expect(w.toasts.join()).toContain("the tree view could not set a note's status (the status menu sets idea, planned, running, done, dropped, discussed, moved; verified and review are Verify's)")
+    expect(texts(w.fs)).toEqual(before)
+  })
+
+  test('a verified note\'s status set in the tree view: refused unless agreed there, then its verification ends, unlocked, with a History line', async ($, on) => {
+    mock.clock(on)
+    const files = demoFiles()
+    const path = `vault/experiments/${E01}.md`
+    files[path] = files[path]!.replace('status: done\n', 'status: done\nsuggested_verified: "Reran it"\n')
+    const w = world(on, files)
+    const srv = fakeServer(on)
+    await $.session.start({ cwd: CWD, source: 'startup' } as never)
+    await $.command.run(RUN(''))
+    srv.print(`RFT_VERIFY ${JSON.stringify({ id: 'E01', action: 'verify' })}\n`)
+    await until(() => w.fs.read(path).includes('status: verified'))
+    const stamp = /\nverified: "(\d{4}-\d{2}-\d{2}) [0-9a-f]{8}"\n/.exec(w.fs.read(path))![1]!
+    const verified = w.fs.read(path)
+    // not agreed in the page (an older page, say): refused, and the note stays as it was
+    srv.print(`RFT_SET_STATUS ${JSON.stringify({ id: 'E01', status: 'running' })}\n`)
+    await until(() => w.toasts.length > 0)
+    expect(w.toasts.join()).toContain('is verified: the page asks the user before its verification ends')
+    expect(w.fs.read(path)).toBe(verified)
+    // agreed: the new status, no stamp, unlocked, and the History says when and that it was verified
+    srv.print(`RFT_SET_STATUS ${JSON.stringify({ id: 'E01', status: 'running', unlock: true })}\n`)
+    await until(() => w.fs.read(path).includes('status: running'))
+    const now = w.fs.read(path)
+    expect(now).not.toMatch(/\nverified:/)
+    expect(isLocked(now)).toBe(false)
+    expect(now).toContain(`: verified → running, by the user (verified ${stamp})`)
+    expect(now).toContain('**Status:** running')
   })
 
   test('the Manuscript tab\'s requests reach the session: a document, a snippet the user starts, its copy placed, a copy answered, a snippet reviewed', async ($, on) => {

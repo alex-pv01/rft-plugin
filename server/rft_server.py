@@ -436,6 +436,8 @@ def natural_key(name: str):
 
 
 STATUSES = {"planned", "running", "done", "review", "verified", "idea", "dropped", "discussed", "moved"}
+# what the page's status menu sets: verified and review are Verify's. As VIEW_STATUSES in hooks/lib/ops.ts.
+VIEW_STATUSES = ("idea", "planned", "running", "done", "dropped", "discussed", "moved")
 # done, and the two a done note goes on to: verified (the user checked its claim) and review (it may no longer hold)
 FINISHED = ("done", "review", "verified")
 
@@ -2900,6 +2902,31 @@ class Vault:
         return 504, {"error": f"the Claude Code session did not answer within {NODE_WAIT_S:g} s; "
                               "it may still (is the session that ran /rft still open?)"}
 
+    def set_status(self, nid: str, status: str, ask, unlock: bool = False) -> tuple[int, dict]:
+        """A note's status set in the page's status menu, done by the session as Claude's call does
+        it (hooks/lib/ops.ts, statusFromView); the answer comes once the note has it and the notes
+        are quiet. A verified note only with `unlock`: the user agreed in the page that its
+        verification ends (it is then unlocked)."""
+        if status not in VIEW_STATUSES:
+            return 400, {"error": f"the status menu sets {', '.join(VIEW_STATUSES)}; verified and review are Verify's"}
+        with self._ask_lock:
+            now = next((n for n in self.tree()["nodes"] if n["id"] == nid), None)
+            if now is None:
+                return 404, {"error": "no such note"}
+            if now["status"] == status:
+                return 400, {"error": f"the note is {status} already"}
+            if now["status"] == "verified" and not unlock:
+                return 409, {"error": "the note is verified: a new status ends its verification, so the page asks first"}
+            try:
+                ask("RFT_SET_STATUS", {"id": nid, "status": status, **({"unlock": True} if unlock else {})})
+            except (OSError, ValueError) as err:
+                return 503, {"error": gone(err)}
+            n = self._wait(lambda nodes: next((n for n in nodes if n["id"] == nid and n["status"] == status), None))
+            if n:
+                return 200, {"id": nid, "status": status}
+        return 504, {"error": f"the Claude Code session did not set the status within {NODE_WAIT_S:g} s; "
+                              "is the session that ran /rft still open?"}
+
     def move_node(self, nid: str, parent: str, ask, unlock: bool = False) -> tuple[int, dict]:
         """Moves a note and its subtree under `parent`, done by the session as for add_node; the
         answer comes once the note's parent is the new one and the notes are quiet. `unlock`: the
@@ -3565,7 +3592,8 @@ def make_handler(vault: Vault, web: Path, token: str | None = None, ask=ask_sess
             """POST api/node {"parent": "<id>", "type": one of TYPES, "title": "..."}: a new note
             under `parent`, with the default status; POST api/type {"id": "<id>", "type": one of
             TYPES}: the note's type changed; POST api/move {"id": "<id>", "parent": "<id>", "unlock"?: bool}: the note
-            and its subtree under `parent`. The session makes each. POST api/comment {"id":
+            and its subtree under `parent`; POST api/status {"id": "<id>", "status": one of VIEW_STATUSES,
+            "unlock"?: bool, true to end a verified note's verification}: the note's status. The session makes each. POST api/comment {"id":
             "<id>", "action": ...}: a change to the note's discussion (Vault.comment); POST api/lock
             {"id": "<id>", "locked": bool}; POST api/priority {"id": "<id>", "priority": one of
             PRIORITIES or null} or {"id": "<id>", "dismiss": true} (Claude's suggestion only); POST
@@ -3816,6 +3844,14 @@ def make_handler(vault: Vault, web: Path, token: str | None = None, ask=ask_sess
                 if not all(isinstance(req.get(k), str) for k in ("id", "parent")) or not isinstance(req.get("unlock", False), bool):
                     return self._json(400, {"error": "expected {id, parent, unlock?: true or false}"})
                 return self._json(*vault.move_node(req["id"], req["parent"], ask, req.get("unlock", False)))
+            if route == "/api/status":
+                got = self._write_request("/api/status", MAX_NODE_BYTES)
+                if got is None:
+                    return
+                _, req = got
+                if not all(isinstance(req.get(k), str) for k in ("id", "status")) or not isinstance(req.get("unlock", False), bool):
+                    return self._json(400, {"error": "expected {id, status, unlock?: true or false}"})
+                return self._json(*vault.set_status(req["id"], req["status"], ask, req.get("unlock", False)))
             if route == "/api/type":
                 got = self._write_request("/api/type", MAX_NODE_BYTES)
                 if got is None:

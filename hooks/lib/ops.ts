@@ -20,7 +20,7 @@ import { artifactNotice, embeddedArtifacts } from './artifacts'
 import type { Feature } from './tools'
 import { featuresInUse } from './tools'
 import { checkSuggestion, fullText } from './priority'
-import { suggestVerified, toReview } from './verify'
+import { suggestVerified, toReview, unverify } from './verify'
 import { PARTS } from './manual'
 
 /** Why Claude may not change a locked note's text, and what it does instead. */
@@ -480,6 +480,27 @@ export async function setStatus(io: Io, loaded: Loaded, ref: string, status: str
   const nudge = !summary?.trim() && note?.trim() && (status === 'done' || status === 'dropped')
     ? ' Update its one-line summary with what it found (rft_set_summary).' : ''
   return `${n.name}: ${n.status} → ${status}${note ? ' (note added)' : ''}${summary?.trim() ? ', summary updated' : ''}. Updated ${report.changed.length} derived file(s).${nudge}${await artifactNotice(io, loaded, id)}`
+}
+
+/** The statuses the user sets in the tree view's status menu: verified and review are Verify's. */
+export const VIEW_STATUSES = ['idea', 'planned', 'running', 'done', 'dropped', 'discussed', 'moved'] as const
+
+/**
+ * A status the user set in the tree view's menu (never the model's: only the page reaches it). The
+ * change Claude's call makes, with no note added, so a locked note changes too; a verified note
+ * only once the user agreed in the page (`agreed`) that its verification ends.
+ */
+export async function statusFromView(io: Io, loaded: Loaded, ref: string, status: string, date: string, agreed = false): Promise<string> {
+  const id = resolveId(loaded.tree, ref)
+  if (!id) throw new RftError(`"${ref}" is not a note of the tree`)
+  if (!(VIEW_STATUSES as readonly string[]).includes(status)) throw new RftError(`the status menu sets ${VIEW_STATUSES.join(', ')}; verified and review are Verify's`)
+  const n = loaded.tree.nodes[id]!
+  if (n.status === status) return `${n.name} is ${status} already.`
+  if (n.status === 'verified') {
+    if (!agreed) throw new RftError(`${n.name} is verified: the page asks the user before its verification ends`)
+    return unverify(io, loaded, id, status, date)
+  }
+  return setStatus(io, loaded, id, status, undefined, undefined, date)
 }
 
 /**

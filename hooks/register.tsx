@@ -17,7 +17,7 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { RftSnapshot } from '../types'
 import { COMMENTS_DIR, LockedChange, answerThread, askText, comment as addComment, commentsReport, readComments, subagentAskText, subjectOf, suggest as addSuggestion } from './lib/comments'
 import type { AddInput, CodeEnv, Git } from './lib/ops'
-import { QUEUE_RULE, addNodes, checkLine, codeReport, conceptsReport, exportHtml, initVault, loadActive, moveNode, rulesText, setCode, setConcept, setRefs, setRepos, setStatus, setTags, setType, tagsReport, today, treeReport } from './lib/ops'
+import { QUEUE_RULE, addNodes, checkLine, codeReport, conceptsReport, exportHtml, initVault, loadActive, moveNode, rulesText, setCode, setConcept, setRefs, setRepos, setStatus, setTags, setType, statusFromView, tagsReport, today, treeReport } from './lib/ops'
 import { ASSET_PATHS } from './lib/page'
 import type { Config, Io, Loaded, NodeType, Tree, Validation } from './lib/vault'
 import { OPEN_HOSTS, jobNote, planPapers, withEntryPdf } from './lib/papers'
@@ -570,6 +570,9 @@ async function runTool($: EngineInterface, name: string, i: Record<string, unkno
       }
       return setSnippet(io, loaded, { kind: i.kind, title: i.title, basis: strings(i.basis) }, today(), { byUser: true })
     }
+    case 'rft_status_view':
+      // the tree view's status menu (never a tool of the model's: only FROM_VIEW reaches it); a verified note once agreed there
+      return statusFromView(io, loaded, String(i.id ?? ''), String(i.status ?? ''), today(), view.unlock === true)
     case 'rft_verify': {
       // the tree view's Verify, Dismiss and Back to review (never a tool of the model's: only FROM_VIEW reaches it)
       const id = String(i.id ?? '')
@@ -822,6 +825,7 @@ const FROM_VIEW = [
   { line: 'RFT_SET_TYPE ', tool: 'rft_set_type', fields: ['id', 'type'], what: "change a note's type" },
   { line: 'RFT_MOVE_NODE ', tool: 'rft_move_node', fields: ['id', 'parent'], what: 'move a note' },
   { line: 'RFT_VERIFY ', tool: 'rft_verify', fields: ['id', 'action'], what: 'verify a note' },
+  { line: 'RFT_SET_STATUS ', tool: 'rft_status_view', fields: ['id', 'status'], what: "set a note's status" },
   { line: 'RFT_MANUSCRIPT ', tool: 'rft_manuscript_view', fields: ['action', 'id', 'kind', 'title', 'basis', 'name', 'after', 'file', 'index', 'match', 'text', 'environment', 'from', 'to', 'template', 'bib'], what: 'change the snippets or documents' },
 ] as const
 

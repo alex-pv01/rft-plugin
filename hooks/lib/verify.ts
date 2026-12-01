@@ -130,6 +130,22 @@ export async function toReview(io: Io, loaded: Loaded, ref: string, why: string 
   return `${n.name}: verified → review (${reason}), and unlocked. The user verifies it again, or gives it another status.`
 }
 
+/**
+ * A verified note given another status by the user, in the tree view's status menu, which asked
+ * them first: its verification ends. Its stamp goes, it is unlocked (verifying locked it, as review
+ * unlocks it), and a History line says so. Never Claude's: Claude's call refuses a verified note.
+ */
+export async function unverify(io: Io, loaded: Loaded, ref: string, status: string, date: string): Promise<string> {
+  const n = noteOf(loaded, ref)
+  if (n.status !== 'verified') throw new VerifyError(`${n.name} is not verified`)
+  const text = loaded.texts[n.id]!
+  const since = n.verified?.date ? ` (verified ${n.verified.date})` : ''
+  const next = withHistory(removeField(removeField(withStatus(text, n, status), 'verified'), 'locked'), `- ${date}: verified → ${status}, by the user${since}`)
+  await io.write(join(loaded.config.vault, n.path), next)
+  await reloaded(io, loaded)
+  return `${n.name}: verified → ${status}, by the user; its verification ended and it is unlocked.`
+}
+
 /** Why a verified note no longer holds as verified (its substance changed since its stamp); null when it does, or it is not verified. */
 export function changedReason(n: RftNode, text: string): string | null {
   if (n.status !== 'verified' || !n.verified) return null

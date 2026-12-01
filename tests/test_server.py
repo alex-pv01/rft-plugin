@@ -1679,6 +1679,47 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(self.move({"id": "D01", "parent": "D00", "unlock": True})[0], 200)
         self.assertEqual(self.asked, [("RFT_MOVE_NODE", {"id": "D01", "parent": "D00", "unlock": True})])
 
+    def statuser(self, request):
+        """The session as the server sees it for a status from the menu: E01's `status:` as it writes it."""
+        p = self.vault / "experiments" / "E01 First run.md"
+        p.write_text(re.sub(r"(?m)^status: \w+$", f"status: {request['status']}", p.read_text(), count=1))
+
+    def test_status_asks_the_session_and_answers_once_the_note_has_it(self):
+        p = self.vault / "experiments" / "E01 First run.md"
+        self.addCleanup(p.write_text, p.read_text())
+        self.session(self.statuser)
+        self.assertEqual(self.write("POST", "/api/status", {"id": "E01", "status": "done"}), (200, {"id": "E01", "status": "done"}))
+        self.assertEqual(self.asked, [("RFT_SET_STATUS", {"id": "E01", "status": "done"})])
+        nodes = {n["id"]: n for n in json.loads(self.get("/api/tree")[2])["nodes"]}
+        self.assertEqual(nodes["E01"]["status"], "done")
+
+    def test_status_bad_requests_reach_no_session(self):
+        self.session(self.statuser)
+        ok = {"id": "E01", "status": "done"}
+        for payload, status in [({**ok, "status": "verified"}, 400), ({**ok, "status": "review"}, 400), ({**ok, "status": "finished"}, 400),
+                                ({**ok, "status": "running"}, 400), ({**ok, "id": "E42"}, 404), ({**ok, "id": "../secret"}, 404),
+                                ({"id": "E01"}, 400), (["E01"], 400), ({**ok, "unlock": "yes"}, 400)]:
+            self.assertEqual(self.write("POST", "/api/status", payload)[0], status, payload)
+        self.assertEqual(self.write("POST", "/api/status", ok, key=None)[0], 403)
+        self.assertEqual(self.write("POST", "/api/status", ok, origin="http://evil.example")[0], 403)
+        self.assertEqual(self.asked, [])
+
+    def test_status_of_a_verified_note_needs_the_users_agreement_in_the_page(self):
+        self.verifier("verified", '\nverified: "2026-11-17 a1b2c3d4"\nlocked: true')
+        self.session(self.statuser)
+        status, res = self.write("POST", "/api/status", {"id": "E01", "status": "running"})
+        self.assertEqual((status, self.asked), (409, []))
+        self.assertIn("ends its verification", res["error"])
+        self.assertEqual(self.write("POST", "/api/status", {"id": "E01", "status": "running", "unlock": True}), (200, {"id": "E01", "status": "running"}))
+        self.assertEqual(self.asked, [("RFT_SET_STATUS", {"id": "E01", "status": "running", "unlock": True})])
+
+    def test_status_with_no_session_says_so(self):
+        def gone(_):
+            raise BrokenPipeError()
+
+        self.session(gone)
+        self.assertEqual(self.write("POST", "/api/status", {"id": "E01", "status": "done"})[0], 503)
+
     def verifier(self, status="done", extra=""):
         """E01 with `status` (and `extra` fields), and the session as the server sees it for a
         verification: the note's status as the session writes it."""

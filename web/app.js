@@ -12,6 +12,8 @@
   'use strict'
 
   const STATUSES = ['verified', 'review', 'done', 'running', 'planned', 'idea', 'dropped', 'discussed', 'moved']
+  // what the drawer's status menu sets (as VIEW_STATUSES in hooks/lib/ops.ts): verified and review are Verify's
+  const MENU_STATUSES = ['idea', 'planned', 'running', 'done', 'dropped', 'discussed', 'moved']
   const MARK = { verified: '✔', review: '↺', done: '✓', running: '…', planned: '→', idea: '?', dropped: '✗', discussed: '·', moved: '↗' }
   const LABEL = { verified: 'verified', review: 'review: verified, changed since', done: 'done', running: 'running', planned: 'planned', idea: 'idea', dropped: 'dropped', discussed: 'discussed, not pursued', moved: 'moved' }
   const R = 7 // node radius
@@ -530,7 +532,7 @@
     renderRefs(n)
     renderWritten(n)
     renderCode(document.getElementById('drawer-code'), n.concept)
-    document.getElementById('drawer-meta').textContent = `${n.type} · ${MARK[n.status] || ''} ${n.status}${n.date ? ' · ' + n.date : ''}${n.tags && n.tags.length ? ' · #' + n.tags.join(' #') : ''}`
+    renderDrawerMeta(n)
     renderDrawerPriority(n)
     renderDrawerVerify(n)
     renderDrawerDates(n)
@@ -1079,6 +1081,85 @@
     syncOriginsButton()
     drawOrigins(positions)
   })
+
+  // ---------------------------------------------------------------- the status of the note shown
+
+  let statusPick = null // made on the first note shown: a note may be shown before this part of the page has run
+  let settingStatus = false
+
+  function statusMenu() {
+    if (statusPick) return statusPick
+    statusPick = document.createElement('select')
+    statusPick.id = 'drawer-status'
+    statusPick.className = 'status-pick'
+    statusPick.setAttribute('aria-label', "The note's status")
+    statusPick.addEventListener('change', () => { setStatusFromMenu() })
+    return statusPick
+  }
+
+  /** Why the status menu cannot be used now, or '' when it can: it needs a key, and the chat that ran /rft. */
+  function statusBlocked() {
+    if (EMBED) return 'this page is a saved copy: nothing in it changes'
+    if (!editKey()) return 'open the address /rft printed once, so that this browser has its key'
+    const ag = window.RftAgents
+    if (ag && ag.state && ag.state().chat === false) return 'no Claude Code chat is connected: run /rft in one'
+    return ''
+  }
+
+  /** The line under the note's path: its type, its status (a menu where the page may set it), its date and tags. */
+  function renderDrawerMeta(n) {
+    const meta = document.getElementById('drawer-meta')
+    const rest = `${n.date ? ' · ' + n.date : ''}${n.tags && n.tags.length ? ' · #' + n.tags.join(' #') : ''}`
+    if (EMBED) { meta.textContent = `${n.type} · ${MARK[n.status] || ''} ${n.status}${rest}`; return }
+    const opts = MENU_STATUSES.includes(n.status) ? MENU_STATUSES : [n.status, ...MENU_STATUSES]
+    const statusPick = statusMenu()
+    statusPick.replaceChildren(...opts.map(s => {
+      const o = document.createElement('option')
+      o.value = s
+      o.textContent = `${MARK[s] || ''} ${s}`.trim()
+      return o
+    }))
+    statusPick.value = n.status
+    const blocked = statusBlocked()
+    statusPick.disabled = settingStatus || Boolean(blocked)
+    statusPick.title = blocked ? `The status is set here once ${blocked.replace(/^open/, 'you open')}` : n.status === 'verified'
+      ? 'Its status: a new one ends its verification (you are asked first). Verify sends it to review'
+      : 'Its status: pick another to set it, as Claude would (the started and finished days too, where the tree keeps dates)'
+    meta.replaceChildren(`${n.type} · `, statusPick, rest)
+  }
+
+  /** Sets the status picked in the menu (the session does it); a verified note only when picked twice. */
+  async function setStatusFromMenu() {
+    const statusPick = statusMenu()
+    const id = selected, n = id && byId.get(id), status = statusPick.value
+    if (!n || status === n.status || settingStatus) return
+    if (n.status === 'verified' && !armed(`status ${id} ${status}`)) {
+      statusPick.value = n.status
+      notify(`${id} is verified: ${status} ends its verification and unlocks it. Pick ${status} again within 5 seconds to do it.`)
+      return
+    }
+    settingStatus = true
+    statusPick.disabled = true
+    try {
+      const res = await fetch('api/status', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', 'X-RFT-Token': editKey() },
+        body: JSON.stringify({ id, status, ...(n.status === 'verified' ? { unlock: true } : {}) }),
+      })
+      const reply = await res.json().catch(() => ({}))
+      if (!res.ok) notify(`Not changed: ${reply.error || `the server answered ${res.status}`}.`)
+      else await poll()
+    } catch (e) {
+      notify('Not changed: the server is not answering.')
+    } finally {
+      settingStatus = false
+      const now = selected && byId.get(selected)
+      if (now) renderDrawerMeta(now)
+    }
+  }
+
+  if (window.RftAgents && window.RftAgents.onChange) window.RftAgents.onChange(() => { const now = selected && byId.get(selected); if (now && !settingStatus) renderDrawerMeta(now) })
 
   // ---------------------------------------------------------------- changing the type of the note shown
 

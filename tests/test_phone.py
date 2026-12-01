@@ -22,6 +22,7 @@ import glob
 import json
 import os
 import re
+import select
 import shutil
 import subprocess
 import sys
@@ -459,6 +460,45 @@ class PhoneTest(unittest.TestCase):
         self.assertEqual(posted, 200)
         self.assertTrue(self.b.wait("document.querySelectorAll('#ms-threads .ms-thread').length === 1", 8), "the new thread is not shown")
         self.assertEqual(self.b.js(typed), ["Say which page", "The first", True, 14])
+
+    def asked_of_session(self, verb, timeout=8.0):
+        """The next request the server handed the session (its stdout, where the plugin reads it) of
+        this verb, as {verb: request}; None when none came. Earlier ones of other verbs are passed over."""
+        end = time.time() + timeout
+        while time.time() < end:
+            ready, _, _ = select.select([self.server.stdout], [], [], max(0.0, end - time.time()))
+            if not ready:
+                break
+            line = self.server.stdout.readline()
+            if line.startswith(f"{verb} "):
+                return json.loads(line[len(verb) + 1:])
+        return None
+
+    def test_note_status_is_set_from_its_menu(self):
+        """Situation (b) of the spec: a running experiment set to done from the phone. The status is
+        a menu in the note's line, a target a thumb can hit; picking a status asks the session (here
+        the test does what the session would) and the line shows it once the note has it."""
+        p = next((self.tmp / "vault" / "experiments").glob("E04 *.md"))
+        before = p.read_text(encoding="utf-8")
+        self.addCleanup(p.write_text, before, encoding="utf-8")
+        w, h = SIZES[0]
+        self.b.size(w, h)
+        self.screen([page("tree"), tap_node("E04")])
+        pick = "document.getElementById('drawer-status')"
+        self.assertTrue(self.b.wait(f"{pick} && {pick}.value === 'running' && !{pick}.disabled"), "no status menu on the note")
+        r = self.b.js(f"(() => {{ const r = {pick}.getBoundingClientRect(); return [r.height >= 44, parseFloat(getComputedStyle({pick}).fontSize) >= 16,"
+                      f" [...{pick}.options].map(o => o.value)] }})()")
+        self.assertEqual(r, [True, True, ["idea", "planned", "running", "done", "dropped", "discussed", "moved"]])
+        # a real tap reaches it: it takes the focus (the phone then shows its own list, which a test cannot drive)
+        self.b.tap("#drawer-status")
+        self.assertTrue(self.b.wait(f"document.activeElement === {pick}"))
+        self.b.js(f"(() => {{ const s = {pick}; s.value = 'done'; s.dispatchEvent(new Event('change', {{ bubbles: true }})) }})()")
+        self.assertEqual(self.asked_of_session("RFT_SET_STATUS"), {"id": "E04", "status": "done"})
+        # while the session works the menu waits; then the session writes the note, and the line shows it
+        self.assertTrue(self.b.js(f"{pick}.disabled"))
+        p.write_text(before.replace("status: running", "status: done", 1), encoding="utf-8")
+        self.assertTrue(self.b.wait(f"{pick}.value === 'done' && !{pick}.disabled", 15), self.b.js(f"[{pick}.value, {pick}.disabled]"))
+        self.assertEqual(self.b.errors, [])
 
     def test_back_closes_what_is_open(self):
         w, h = SIZES[0]
