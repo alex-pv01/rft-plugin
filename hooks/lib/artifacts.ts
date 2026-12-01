@@ -8,7 +8,7 @@
 import type { Concept, Io, Loaded, RftNode, Tree } from './vault'
 import { ARTIFACTS_DIR, ARTIFACT_HEAD, ID_RE, MARK, ROOT_CONCEPT, codeRepos, conceptOrder, conceptPath, isAbsolute, join, load, ownNotes, resolveConcept, resolveId, resolvePath, resultOf } from './vault'
 import { notebookMark, resultsBlockOf } from './notebooks'
-import { ARTIFACT_LIMIT, ceiling, clip, fitList } from './fit'
+import { ceiling, clip, fitList, limitOf } from './fit'
 
 export { ARTIFACTS_DIR, resultOf } from './vault'
 
@@ -422,7 +422,7 @@ export async function artifactReport(io: Io, loaded: Loaded, ref: string, opts: 
   const { tree } = loaded
   const c = resolveConcept(tree, ref)
   if (!c) throw new ArtifactError(`"${ref}" is not a concept (rft_concepts lists them)`)
-  const limit = opts.limit ?? ARTIFACT_LIMIT
+  const limit = opts.limit ?? limitOf('rft_artifact')
   const a = (await readArtifacts(io, loaded))[c.id]
   if (opts.section?.trim()) {
     if (!a) throw new ArtifactError(`"${c.name}" has no artifact yet, so no page to take a part of`)

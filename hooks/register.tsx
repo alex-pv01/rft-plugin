@@ -22,7 +22,7 @@ import { ASSET_PATHS } from './lib/page'
 import type { Config, Io, Loaded, NodeType, Tree, Validation } from './lib/vault'
 import { OPEN_HOSTS, jobNote, planPapers, withEntryPdf } from './lib/papers'
 import { searchReport, similarNotes } from './lib/search'
-import { ceiling } from './lib/fit'
+import { ceiling, limitFrom, limitOf, setLimit } from './lib/fit'
 import { graphReport } from './lib/graph'
 import { candidates, candidatesReport } from './lib/rebalance'
 import { nextReport, supersede } from './lib/knowledge'
@@ -50,7 +50,7 @@ import { MACHINE_FILE, machinePrompt, probeText, readMachine, statusText } from 
 import { caseOf, grillConceptPrompt, grillNotePrompt, grillQuestionPrompt, grillUsage, sectionsIn, underNote } from './lib/grilling'
 import { manualDir } from './lib/manual'
 import { artifactPrompt, candidatesPrompt, literatureFillPrompt, literaturePrompt, manuscriptPrompt, notebooksPrompt, rebalancePrompt, suggestConceptsPrompt, summarizePrompt } from './lib/prompts'
-import { closeWithNote, readingOf, restoreItem, saveImpression, saveMine } from './lib/reading'
+import { closeWithNote, readingGiven, readingOf, restoreItem, saveImpression, saveMine } from './lib/reading'
 import { InboxError, addItem, commandInput, discussPrompt, inboxLine, inboxReport, loadInbox, nthItem, processPrompt, saveBrief, shown } from './lib/inbox'
 import { clearHandoff, handoffPrompt, handoffRules, hasHandoffs, leaveHandoff, showHandoff, sizeToast, toTell, uncommittedIn } from './lib/handoff'
 import type { MachineStatus, Probe } from './lib/machine'
@@ -261,6 +261,8 @@ async function activate($: EngineInterface, shouldOpen: boolean): Promise<void> 
 
 /** A session's start, past the commands: the tree when there is one, else why its link leads nowhere. */
 async function start($: EngineInterface, shouldOpen: boolean): Promise<void> {
+  // this session's limit on what a tool answers: none (Claude, in a chat), unless its environment names one
+  setLimit(await limitGiven($))
   let isActive = false
   try {
     const h = await locateHere($)
@@ -316,6 +318,11 @@ async function poll($: EngineInterface): Promise<void> {
 const strings = (v: unknown) => (Array.isArray(v) ? v.filter((t): t is string => typeof t === 'string') : typeof v === 'string' ? v.split(',') : [])
 
 const str = (v: unknown) => (typeof v === 'string' && v.trim() ? v : undefined)
+/** A count a tool was given, as a number or in digits; 0 for anything else. */
+const whole = (v: unknown) => {
+  const n = typeof v === 'string' && /^[0-9]{1,12}$/.test(v.trim()) ? Number(v) : v
+  return typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : 0
+}
 
 const answer = (text: string, isError = false) =>
   isError ? { isError: true as const, result: text, text } : { result: text, text }
@@ -327,6 +334,16 @@ const gitOf = ($: EngineInterface): Git => async (dir, args) => {
     return { ok: r.exitCode === 0, out: r.stdout, err: r.stderr }
   } catch (err) {
     return { ok: false, out: '', err: message(err) }
+  }
+}
+
+/** The limit this session's environment gives to what a tool answers; null for none. */
+async function limitGiven($: EngineInterface): Promise<number | null> {
+  try {
+    // the name written out: a module's variables are listed from its calls (LIMIT_ENV in fit.ts is the same one)
+    return limitFrom(await $.env.get('RFT_ANSWER_CHARS'))
+  } catch {
+    return null
   }
 }
 
@@ -511,9 +528,12 @@ async function runTool($: EngineInterface, name: string, i: Record<string, unkno
       // several in one call, in the order of the work: the impression before the user's part is asked for, the brief, the outcome last
       const said = impression ? [await saveImpression(io, loaded, link, impression, today())] : []
       if (brief) said.push(await saveBrief(io, loaded, link, brief, today()))
-      if (reading) said.push(await readingOf(io, loaded, link))
-      if (outcome) said.push(await closeWithNote(io, loaded, { link, outcome, note: str(i.note), cites: str(i.cites), reason: str(i.reason), today: today() }))
-      return said.join('\n')
+      // the reading note is read before an outcome removes it, and given in the room the rest of the answer leaves:
+      // one longer than that comes in parts, never cut for good (the file is closed to Claude by other means)
+      const noteNow = reading ? await readingOf(io, loaded, link) : null
+      const closed = outcome ? [await closeWithNote(io, loaded, { link, outcome, note: str(i.note), cites: str(i.cites), reason: str(i.reason), today: today() })] : []
+      const room = limitOf(name) - [...said, ...closed].reduce((sum, t) => sum + t.length + 1, 0)
+      return [...said, ...(noteNow ? [readingGiven(noteNow, whole(i.from), room)] : []), ...closed].join('\n')
     }
     case 'rft_handoff': {
       const vault = loaded.config.vault

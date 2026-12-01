@@ -4,6 +4,7 @@
 
 import { describe, expect, mock, test } from 'claude-code/testing'
 
+import { ANSWER_LIMIT } from '../hooks/lib/fit'
 import { IMPRESSION_CHARS, IMPRESSION_PARTS, ReadingError, fileName, findNote, impressionLines, linesOf, nameOf, newNote, noteText, quotesMissing, quotesOf, readNote, withImpression } from '../hooks/lib/reading'
 import type { Io } from '../hooks/lib/vault'
 import { today } from '../hooks/lib/ops'
@@ -184,6 +185,53 @@ describe('reading note: in a session', () => {
     await session($, on, { [INBOX]: `${LINE} · read 2026-11-24\n`, [NOTE]: `${HEAD}\n## My reading\n\n## Claude's impression (2026-11-20)\n\n${imp('First reading.')}\n` })
     expect(await tool($, { link, reading: true })).toMatch(/\n\nThe user marked the item as read \(2026-11-24\) and wrote nothing in their part\.$/)
     expect(await tool($)).toContain('marked as read by the user 2026-11-24')
+  })
+
+  // The user's own run, 2026-12-01: a part of some 300 lines was cut at the answer's limit with 117
+  // lines left and no way to ask for them, the file being closed to Claude by other means.
+  test('a reading note longer than one answer comes in parts, each naming the call that gives what follows: no line of the user\'s part is lost', async ($, on) => {
+    const long = Array.from({ length: 60 }, (_, k) => `> Definition 2.${k}: ${'a line quoted from the paper, '.repeat(6)}(Sec. ${k})\n> and its second line ${k}\n\nMy own line ${k}: ${'what I make of it, '.repeat(8)}and why.`).join('\n\n')
+    const files = { [INBOX]: `${LINE} · read 2026-11-24\n`, [NOTE]: `${HEAD}\n## My reading\n\n${long}\n\n## Claude's impression (2026-11-20)\n\n${imp('First reading.')}\n` }
+    const whole = `Your impression of Mixup at scale (https://arxiv.org/abs/2406.01234), saved 2026-11-20:\n\n${imp('First reading.')}\n\nThe user's part, marked as read 2026-11-24 (theirs: never edit it; a line that starts with > is a quote from the item, any other is their own):\n\n${long}`
+    let chars: string | undefined
+    on('env.get', (_$, e) => ({ value: e.name === 'RFT_ANSWER_CHARS' ? chars : undefined }) as never)
+    // a session with no limit (Claude, in a chat): the whole note in one answer, as it is
+    await session($, on, files)
+    expect(whole.length).toBeGreaterThan(3 * ANSWER_LIMIT)
+    expect(await tool($, { link, reading: true })).toBe(whole)
+    // a session whose environment gives it a limit, as an agent's own setting does
+    chars = String(ANSWER_LIMIT)
+    await $.session.start({ cwd: CWD, source: 'startup' } as never)
+    const answers: string[] = []
+    let from: number | undefined
+    for (let k = 0; k < 20; k++) {
+      const got = await tool($, { link, reading: true, ...(from === undefined ? {} : { from }) })
+      answers.push(got)
+      const next = /rft_inbox \{link, reading: true, from: (\d+)\} gives what follows\. Read it to its end before you compare the two readings, write to the tree or close the item\.$/.exec(got)
+      if (!next) break
+      from = Number(next[1])
+    }
+    expect(answers.length).toBeGreaterThan(2)
+    for (const a of answers) {
+      expect(a.length).toBeLessThanOrEqual(ANSWER_LIMIT)
+      expect(a).not.toContain('cut here')
+    }
+    // the first begins as a short note's answer does; the others say what they go on with; the last says it is the end
+    expect(answers[0]).toMatch(/^Your impression of Mixup at scale \(https:\/\/arxiv\.org\/abs\/2406\.01234\), saved 2026-11-20:\n\n### Claims\n\nFirst reading\./)
+    expect(answers[0]).toContain("The user's part, marked as read 2026-11-24 (theirs: never edit it; a line that starts with > is a quote from the item, any other is their own):\n\n> Definition 2.0: ")
+    expect(answers[1]).toMatch(/^The reading note of Mixup at scale \(https:\/\/arxiv\.org\/abs\/2406\.01234\), from character \d+ of \d+, where the answer before stopped:\n\n/)
+    expect(answers.at(-1)!.endsWith('\n\n(The end of the reading note of Mixup at scale (https://arxiv.org/abs/2406.01234).)')).toBe(true)
+    // every line of the user's part, once and in its order, and every quote whole in one answer
+    expect(answers.flatMap(a => a.split('\n')).filter(l => /^(> Definition 2\.\d+: |> and its second line \d+$|My own line \d+: )/.test(l))).toEqual(long.split('\n').filter(l => l.trim()))
+    expect(answers.flatMap(a => quotesOf(a))).toEqual(quotesOf(long))
+    // asked with something else in the same call, it takes the room the rest leaves
+    const beside = await tool($, { link, brief: 'claims x', reading: true })
+    expect(beside.length).toBeLessThanOrEqual(ANSWER_LIMIT)
+    expect(beside).not.toContain('cut here')
+    expect(beside).toMatch(/^Brief saved[^\n]*\nYour impression of Mixup at scale /)
+    expect(beside).toMatch(/from: \d+\} gives what follows\./)
+    // a short note is given as before, whole and with nothing added
+    expect(await tool($, { link, reading: true, from: 999999 })).toMatch(/^The reading note of Mixup at scale \(https:\/\/arxiv\.org\/abs\/2406\.01234\) has \d+ characters, so nothing of it starts at 999999\. rft_inbox \{link, reading: true\} gives it from its start\.$/)
   })
 
   test('closing: an outcome that writes to the tree waits for the read mark and for the quotes word for word; the reading note goes with the item', async ($, on) => {

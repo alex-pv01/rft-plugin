@@ -320,7 +320,7 @@ describe('inbox: in a session', () => {
     const w = await session($, on, INBOX_MD)
     // behind ToolSearch, and with no way to give a reading priority
     expect(w.deferred).toContain('rft_inbox')
-    expect(Object.keys((w.specs.rft_inbox!.inputSchema as { properties: object }).properties)).toEqual(['link', 'why', 'title', 'impression', 'brief', 'reading', 'outcome', 'note', 'cites', 'reason', 'restore'])
+    expect(Object.keys((w.specs.rft_inbox!.inputSchema as { properties: object }).properties)).toEqual(['link', 'why', 'title', 'impression', 'brief', 'reading', 'from', 'outcome', 'note', 'cites', 'reason', 'restore'])
     expect(await tool($)).toBe(inboxReport(readInbox(INBOX_MD)))
     expect(w.fs.read(FILE)).toBe(INBOX_MD)
 

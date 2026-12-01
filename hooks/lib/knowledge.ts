@@ -8,7 +8,7 @@ import { LockedChange, isLocked } from './comments'
 import type { Digest } from './map'
 import { readDigests, resolveConcept } from './map'
 import { scheduleReport } from './schedule'
-import { ANSWER_LIMIT, fitList } from './fit'
+import { answerLimit, fitList } from './fit'
 import { artifactMarks, describeState } from './artifacts'
 import type { Io, Loaded, RftNode } from './vault'
 import { manuscriptNext } from './manuscript'
@@ -91,7 +91,7 @@ const orderOf = (notes: RftNode[]) => (notes.some(n => n.priority) ? 'by priorit
 const capped = (items: string[], max: number) => (items.length > max ? [...items.slice(0, max), `  … ${items.length - max} more`] : items)
 
 /** What is still open, concept by concept: unexplored directions, planned experiments, open questions. */
-export async function nextReport(io: Io, loaded: Loaded, today: string, ref?: string, max = 8, limit = ANSWER_LIMIT): Promise<string> {
+export async function nextReport(io: Io, loaded: Loaded, today: string, ref?: string, max = 8, limit = answerLimit()): Promise<string> {
   const { tree } = loaded
   const concepts = tree.concepts ?? {}
   const scope = ref?.trim() ? resolveConcept(tree, ref) : null

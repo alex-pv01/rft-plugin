@@ -5,13 +5,17 @@
 import { describe, expect, test } from 'claude-code/testing'
 
 import { artifactReport, setArtifact } from '../hooks/lib/artifacts'
-import { ANSWER_LIMIT, ARTIFACT_LIMIT, ceiling, fitList } from '../hooks/lib/fit'
+import { ANSWER_LIMIT, ARTIFACT_LIMIT, MIN_LIMIT, answerLimit, ceiling, fitList, inParts, limitFrom, limitOf, setLimit } from '../hooks/lib/fit'
 import { nextReport } from '../hooks/lib/knowledge'
 import { mapReport } from '../hooks/lib/map'
 import { addNode, setConcept } from '../hooks/lib/ops'
 import { searchReport } from '../hooks/lib/search'
 import { load, readConfig } from '../hooks/lib/vault'
 import { MemoryFs, demoFiles } from './fixture'
+
+// A session has no limit unless its environment gives it one. The tests of this file are those of
+// a session that has one, the limit every session had until 2026-12-01; the last ones take it off.
+setLimit(ANSWER_LIMIT)
 
 const words = (word: string, chars: number) => `${word} `.repeat(Math.ceil(chars / (word.length + 1))).slice(0, chars).trim()
 
@@ -49,6 +53,73 @@ describe('fit: a list and an answer within a limit', () => {
     expect(cut.length).toBeLessThanOrEqual(ANSWER_LIMIT)
     expect(cut).toMatch(/… cut here, at this answer's limit of 8000 characters: \d+ more line\(s\), \d+ characters\. Give root and depth for one branch/)
     expect(text.startsWith(cut.split('\n… cut here')[0]!)).toBe(true)
+  })
+})
+
+// A text its reader needs whole (a reading note) is not cut for good: it comes in as many answers
+// as it takes, each ending with the call that gives what follows.
+describe('fit: a text given in parts', () => {
+  const parts = { what: 'the text', ask: (n: number) => `ASK(${n})`, mind: 'Read it all.' }
+  /** Every answer from the start to the end, with where each began. */
+  const walk = (text: string, room: number) => {
+    const out: { from: number; answer: string }[] = []
+    let from = 0
+    for (let k = 0; k < 200; k++) {
+      const answer = inParts(text, from, room, parts)
+      out.push({ from, answer })
+      const next = /ASK\((\d+)\) gives what follows/.exec(answer)
+      if (!next) return out
+      expect(Number(next[1])).toBeGreaterThan(from)
+      from = Number(next[1])
+    }
+    throw new Error('the parts never end')
+  }
+  /** Each answer holds the text from where it began to where the next begins, and no answer is over the room. */
+  const whole = (text: string, room: number) => {
+    const got = walk(text, room)
+    got.forEach(({ from, answer }, k) => {
+      const piece = text.slice(from, got[k + 1]?.from ?? text.length)
+      expect(answer.length).toBeLessThanOrEqual(room)
+      expect(answer).toContain(piece.trimEnd())
+      // what is between two parts is the end of a line and nothing else
+      expect(piece.slice(piece.trimEnd().length)).toMatch(/^[ \t\n]*$/)
+    })
+    return got
+  }
+
+  test('a text that fits is given as it is', () => {
+    expect(inParts('short\n\ntext', 0, 100, parts)).toBe('short\n\ntext')
+  })
+
+  test('a longer one stops at a blank line, names the call that goes on, and its parts together are the whole of it', () => {
+    const text = Array.from({ length: 40 }, (_, k) => `> quote ${k} ${'q'.repeat(150)}\n> its second line ${k}\n\nown line ${k} ${'o'.repeat(120)}`).join('\n\n')
+    const got = whole(text, 2000)
+    expect(got.length).toBeGreaterThan(6)
+    // the first as the text begins, with nothing before it; the others say where they go on from; the last says it is the end
+    expect(got[0]!.answer.startsWith('> quote 0 ')).toBe(true)
+    expect(got[1]!.answer).toMatch(new RegExp(`^The text, from character ${got[1]!.from} of ${text.length}, where the answer before stopped:\n\n`))
+    expect(got[0]!.answer).toMatch(new RegExp(`\n\n… the text goes on: this answer stops at character ${got[1]!.from} of its ${text.length}\\. ASK\\(${got[1]!.from}\\) gives what follows\\. Read it all\\.$`))
+    expect(got.at(-1)!.answer.endsWith('\n\n(The end of the text.)')).toBe(true)
+    // no part ends inside a quote: its two lines stay together
+    for (const { answer } of got) expect((answer.match(/^> quote \d+ /gm) ?? []).length).toBe((answer.match(/^> its second line \d+$/gm) ?? []).length)
+  })
+
+  test('with no blank line in reach it stops at the end of a line, and inside a line only when one is longer than a part; each says so', () => {
+    const lines = Array.from({ length: 60 }, (_, k) => `line ${k} ${'x'.repeat(90)}`).join('\n')
+    const byLine = whole(lines, 1500)
+    expect(byLine[0]!.answer).toContain('in the middle of a paragraph (its next line is the first of what follows)')
+    expect(byLine[0]!.answer.split('\n\n… ')[0]!.split('\n').every(l => /^line \d+ x{90}$/.test(l))).toBe(true)
+    // one line of 5,000 characters, with a character of two code units where a cut would fall
+    const long = `${'y'.repeat(700)}${'𝔼'.repeat(2150)}`
+    const inside = whole(`first\n${long}\nlast`, 1500)
+    expect(inside.some(p => p.answer.includes('in the middle of a line (what follows starts with the rest of that line)'))).toBe(true)
+    for (const { from } of inside) expect(/[\uDC00-\uDFFF]/.test(`first\n${long}\nlast`[from] ?? '')).toBe(false)
+  })
+
+  test('nothing starts after the end, and in a room too small nothing of the text is given', () => {
+    const text = 'z'.repeat(5000)
+    expect(inParts(text, 9000, 2000, parts)).toBe('The text has 5000 characters, so nothing of it starts at 9000. ASK(0) gives it from its start.')
+    expect(inParts(text, 300, 500, parts)).toBe('The text does not fit in this answer beside the rest: ASK(300) gives it.')
   })
 })
 
@@ -135,5 +206,51 @@ describe('fit: the answers that grew with the vault', () => {
     const long = await report(page(third + 1))
     expect(long).toContain('On the page now (4.0k characters), its parts by heading, each with its size:\n1. Better variants (4.0k)\n  2. Gap by size (4.0k)')
     expect(long).not.toContain('xxx')
+  })
+})
+
+describe('fit: the limit is the session\'s', () => {
+  test('a limit is a whole number of characters from the environment; anything else is none', () => {
+    expect(limitFrom('8000')).toBe(8000)
+    expect(limitFrom(' 20000 ')).toBe(20000)
+    expect(limitFrom(String(MIN_LIMIT))).toBe(MIN_LIMIT)
+    for (const none of [undefined, null, '', 'none', '0', '-8000', '8e3', '12.5', String(MIN_LIMIT - 1)]) expect({ none, limit: limitFrom(none) }).toEqual({ none, limit: null })
+  })
+
+  test('under a limit of its own a session\'s answers are held to that one, rft_artifact\'s in proportion', async () => {
+    try {
+      setLimit(4000)
+      expect([answerLimit(), limitOf('rft_map'), limitOf('rft_artifact')]).toEqual([4000, 4000, 6000])
+      const { io, l } = await big()
+      const concept = await mapReport(io, l, 'Better variants')
+      expect(concept.length).toBeLessThanOrEqual(4000)
+      expect(ceiling('rft_tree', 'y'.repeat(9000)).length).toBeLessThanOrEqual(4000)
+    } finally {
+      setLimit(ANSWER_LIMIT)
+    }
+  })
+
+  test('with no limit nothing is clipped and nothing is cut', async () => {
+    try {
+      setLimit(null)
+      expect([answerLimit(), limitOf('rft_map'), limitOf('rft_artifact')]).toEqual([Infinity, Infinity, Infinity])
+      const { io, l, ids } = await big()
+      const concept = await mapReport(io, l, 'Better variants')
+      expect(concept.length).toBeGreaterThan(ANSWER_LIMIT)
+      expect(concept).not.toMatch(/under its limit|cut here|more line\(s\)/)
+      // every note's summary whole
+      for (let k = 0; k < 60; k++) expect(concept).toContain(words(`variant${k}`, 200))
+      const next = await nextReport(io, l, '2026-03-01')
+      expect(next).not.toMatch(/under its limit|over this answer's limit/)
+      const found = searchReport(l, 'variant run', {}, 50)
+      expect(found).not.toMatch(/under its limit|over this answer's limit/)
+      const page = await artifactReport(io, l, 'Better variants', { full: true })
+      expect(page).not.toMatch(/cut here|Not given here/)
+      for (const id of ids) expect(page).toContain(id)
+      const text = 'y'.repeat(50_000)
+      expect(ceiling('rft_tree', text)).toBe(text)
+    } finally {
+      setLimit(ANSWER_LIMIT)
+    }
   })
 })

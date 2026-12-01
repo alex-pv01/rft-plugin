@@ -34,6 +34,7 @@
 
 import type { AddInput, CloseInput } from './inbox'
 import { INBOX, InboxError, OUTCOMES, addItem, closeItem, countsOf, findIn, inboxText, itemAt, itemName, linkAt, loadInbox, oneLine, outcomeOf, restoreIn, rx, shown, strip } from './inbox'
+import { inParts } from './fit'
 import type { Io, Loaded } from './vault'
 import { join, resolveId } from './vault'
 
@@ -369,26 +370,42 @@ export async function saveImpression(io: Io, loaded: Loaded, link: string, impre
  * yet, it is refused until one is saved, so that no impression is written after the user's part
  * was seen.
  */
-export async function readingOf(io: Io, loaded: Loaded, link: string): Promise<string> {
+export async function readingOf(io: Io, loaded: Loaded, link: string): Promise<Reading> {
   const vault = loaded.config.vault
   const { item } = await itemAt(io, vault, link)
+  const reading = (text: string): Reading => ({ of: itemName(item), text })
   const { note } = await findNote(io, vault, item.key)
   const imp = note?.impression ?? null
   // an impression another agent of the user's wrote (the page's server launched it) is said to be that agent's
   const yours = imp ? `${imp.by ? `The impression of ${itemName(item)} written by ${imp.by}, another agent of the user's (not your own reading)` : `Your impression of ${itemName(item)}`}${imp.date ? `, saved ${imp.date}` : ''}:\n\n${imp.text}` : `No impression of ${itemName(item)} is saved yet.`
   if (!item.read) {
-    return `${yours}\n\nThe user's part of its reading note is closed to you: the user has not marked the item as read. Only they set that mark, on the item's row in the tree view; `
-      + 'until then your reading is written from the item alone, and a second one replaces the impression (rft_inbox {link, impression}).'
+    return reading(`${yours}\n\nThe user's part of its reading note is closed to you: the user has not marked the item as read. Only they set that mark, on the item's row in the tree view; `
+      + 'until then your reading is written from the item alone, and a second one replaces the impression (rft_inbox {link, impression}).')
   }
   if (!imp) {
     throw new ReadingError(`The user's part stays closed until your impression is saved: the user marked ${itemName(item)} as read (${item.read}) and it has no impression yet. `
       + 'Read the item itself, from the item alone, save the impression (rft_inbox {link, impression}), then ask again.')
   }
   const mine = note?.mine ?? ''
-  return `${yours}\n\n${mine
+  return reading(`${yours}\n\n${mine
     ? `The user's part, marked as read ${item.read} (theirs: never edit it; a line that starts with > is a quote from the item, any other is their own):\n\n${mine}`
-    : `The user marked the item as read (${item.read}) and wrote nothing in their part.`}`
+    : `The user marked the item as read (${item.read}) and wrote nothing in their part.`}`)
 }
+
+/** An item's reading note as Claude is given it, whole: `of`, the item by its name. */
+export type Reading = { of: string; text: string }
+
+/**
+ * A reading note in the `room` an answer has, from character `from`: whole when it fits, else in
+ * parts, each ending with the call that gives what follows (fit.ts). Claude has no other way to
+ * the file, so no part of it may be cut for good: the discussion compares the whole of the user's
+ * part with the impression, and a close carries every quote of theirs.
+ */
+export const readingGiven = (r: Reading, from: number, room: number): string => inParts(r.text, from, room, {
+  what: `the reading note of ${r.of}`,
+  ask: at => `rft_inbox {link, reading: true${at > 0 ? `, from: ${at}` : ''}}`,
+  mind: 'Read it to its end before you compare the two readings, write to the tree or close the item.',
+})
 
 /**
  * Closes an item with the outcome the user picked, its reading note with it. A discard keeps the

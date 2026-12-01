@@ -5,7 +5,7 @@
 
 import type { Concept, Io, Loaded, RftNode, Tree } from './vault'
 import { artifactLine, artifactMarks } from './artifacts'
-import { ANSWER_LIMIT, clip, fitList } from './fit'
+import { answerLimit, clip, fitList } from './fit'
 import { LEGEND, MARK, ROOT_CONCEPT, bodyOf, conceptOrder, conceptPath, counts, countsLine, fnv1a, front, join, load, ownNotes, resolveConcept, resolveId, setField, statusSummary, unquote, unquoteJson } from './vault'
 
 export const MAP_DIR = 'map'
@@ -168,7 +168,7 @@ export function projectMap(loaded: Loaded, digests: Record<string, Digest>, opts
  * One concept: its digest, its sub-concepts, its notes with their summaries, in at most `limit`
  * characters: in a concept with many notes the summaries are cut short, then the list.
  */
-export function conceptMap(loaded: Loaded, digests: Record<string, Digest>, c: Concept, marks?: Marks, limit = ANSWER_LIMIT): string {
+export function conceptMap(loaded: Loaded, digests: Record<string, Digest>, c: Concept, marks?: Marks, limit = answerLimit()): string {
   const { tree } = loaded
   const d = digests[c.id]
   const notes = ownNotes(tree, c.id)
@@ -211,9 +211,9 @@ export async function mapReport(io: Io, loaded: Loaded, ref?: string): Promise<s
   }
   const head = `${loaded.config.project}: ${countsLine(counts(loaded.tree))}. Marks: ${LEGEND}.`
   const foot = "rft_map <concept> gives a concept's digest and its notes with their summaries; open a note's file only for its detail."
-  const fitted = fitList(projectMap(loaded, digests, { artifacts }).split('\n'), ANSWER_LIMIT - head.length - foot.length - FIT_NOTE)
+  const fitted = fitList(projectMap(loaded, digests, { artifacts }).split('\n'), answerLimit() - head.length - foot.length - FIT_NOTE)
   const cut = [
-    ...(fitted.left ? [`… ${fitted.left} more line(s), over this answer's limit of ${ANSWER_LIMIT} characters: rft_map <concept> gives one concept.`] : []),
+    ...(fitted.left ? [`… ${fitted.left} more line(s), over this answer's limit of ${answerLimit()} characters: rft_map <concept> gives one concept.`] : []),
     ...(fitted.width ? [`The lines above are cut at ${fitted.width} characters to keep this answer under its limit: rft_map <concept> gives a concept's state whole.`] : []),
   ]
   return [head, ...fitted.lines, ...cut, '', foot].join('\n')
