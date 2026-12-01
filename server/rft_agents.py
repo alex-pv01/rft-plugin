@@ -14,10 +14,12 @@ named by the environment variable that has it.
     url = "http://localhost:11434/v1"
     model = "qwen3:14b"
     # key = "DEEPSEEK_API_KEY" # the NAME of the variable that holds the key, when one is needed
+    # note_chars = 16000       # how much of a note it is sent (default 60000): what its context holds
 
     [agents.claude]            # a harness with a ready-made entry: "claude-code" or "codex"
     kind = "claude-code"
     grant = "read"
+    # answer_chars = 8000      # the most one of rft's tools answers it (default: no limit)
 
     [agents.mine]              # any other harness, by its commands
     kind = "harness"
@@ -61,6 +63,20 @@ LIMIT_KEYS = tuple(f"{task}_seconds" for task in TASKS)
 LIMIT_WORDS = {"thread_seconds": "Seconds for a thread", "process_seconds": "Seconds for Process"}
 #: the connected Claude Code chat, in the picker: no entry of the file may take its name
 CHAT = "chat"
+
+#: the sizes an entry may give, in characters. note_chars, a model's: how much of a note a thread's
+#: prompt carries (empty: NOTE_CHARS), to keep within what its context holds. answer_chars, a
+#: harness's: the most one of rft's tools answers in the Claude Code session it runs, given to it in
+#: its environment (ANSWER_ENV, read by hooks/lib/fit.ts; empty: no limit). Only Claude Code with
+#: the full grant has rft's tools at all: its locked command loads no plugin.
+CHAR_KEYS = ("note_chars", "answer_chars")
+CHAR_FOR = {"note_chars": "model", "answer_chars": "harness"}
+CHAR_WORDS = {"note_chars": "Characters of a note", "answer_chars": "Characters of a tool's answer"}
+MIN_CHARS = 2_000
+MAX_CHARS = 1_000_000
+ANSWER_ENV = "RFT_ANSWER_CHARS"
+#: every number the page's form writes
+NUMBER_KEYS = (*LIMIT_KEYS, *CHAR_KEYS)
 
 
 def out_of_time(name: str, seconds: int, task: str = "thread") -> str:
@@ -140,7 +156,18 @@ class Agent:
         self.given_model: str = more.get("given_model", "")  # the model a harness was told to run
         self.given_limits: dict[str, int] = dict(more.get("limits", {}))  # what its entry says, without the defaults
         self.limits: dict[str, int] = {**LIMITS, **self.given_limits}
+        self.chars: dict[str, int] = dict(more.get("chars", {}))  # the sizes its entry gives (CHAR_KEYS)
         self.problem: str = more.get("problem", "")
+
+    @property
+    def note_chars(self) -> int:
+        """How much of a note a thread's prompt to it carries."""
+        return self.chars.get("note_chars", NOTE_CHARS)
+
+    @property
+    def answer_chars(self) -> int | None:
+        """The most one of rft's tools answers it, in the session it runs; None for no limit."""
+        return self.chars.get("answer_chars")
 
     def command(self) -> list[str] | None:
         """The command this harness is run with under its grant: its own with the full grant, the
@@ -165,7 +192,7 @@ class Agent:
     def describe(self) -> dict:
         """What the page is told of it: never a key, a variable's name or a command."""
         return {"name": self.name, "kind": self.kind, "grant": self.grant, "grant_words": GRANT_WORDS[self.grant],
-                "where": self.where(), "tasks": self.tasks(), "problem": self.problem, "limits": dict(self.limits),
+                "where": self.where(), "tasks": self.tasks(), "problem": self.problem, "limits": dict(self.limits), "chars": dict(self.chars),
                 "model": self.model if self.kind == "model" else "", "preset": self.preset, "unverified": self.preset in UNVERIFIED,
                 "why_not": {t: why_not(self, t) for t in TASKS if t not in self.tasks()}}
 
@@ -187,6 +214,20 @@ def _limits(entry: dict) -> dict[str, int]:
         if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= MAX_LIMIT:
             raise SetupError(f"{task}_seconds is a number of seconds from 1 to {MAX_LIMIT}")
         out[task] = value
+    return out
+
+
+def _chars(entry: dict, kind: str) -> dict[str, int]:
+    out = {}
+    for key in CHAR_KEYS:
+        value = entry.get(key)
+        if value is None:
+            continue
+        if CHAR_FOR[key] != kind:
+            raise SetupError(f"{key} is for a {CHAR_FOR[key]}" + (": a model calls no tool" if key == "answer_chars" else ""))
+        if isinstance(value, bool) or not isinstance(value, int) or not MIN_CHARS <= value <= MAX_CHARS:
+            raise SetupError(f"{key} is a number of characters from {MIN_CHARS:,} to {MAX_CHARS:,}")
+        out[key] = value
     return out
 
 
@@ -215,7 +256,7 @@ def agent_of(name: str, entry, env) -> Agent:
             raise SetupError("key is the NAME of the environment variable that holds the key, never the key itself")
         problem = f"the environment variable {key} is not set" if key and not env.get(key) else ""
         # a model answers text with text whatever its entry says: there is nothing to grant it
-        return Agent(name, "model", "text", url=url.rstrip("/"), model=model.strip(), key=key, limits=limits, problem=problem)
+        return Agent(name, "model", "text", url=url.rstrip("/"), model=model.strip(), key=key, limits=limits, chars=_chars(entry, "model"), problem=problem)
     preset = PRESETS.get(kind) if isinstance(kind, str) else None
     if kind != "harness" and preset is None:
         known = ", ".join(f'"{k}"' for k in ("model", "harness", *sorted(PRESETS)))
@@ -236,7 +277,8 @@ def agent_of(name: str, entry, env) -> Agent:
     if grant != "change" and locked is None:
         problem = (f'it has no locked command, so it can only be run with grant = "change": '
                    f"give it locked, the command that runs it with its own writing and shell tools switched off")
-    return Agent(name, "harness", grant, run=run, locked=locked, web=web, preset=kind if preset else "", limits=limits, problem=problem, given_model=model)
+    return Agent(name, "harness", grant, run=run, locked=locked, web=web, preset=kind if preset else "", limits=limits, chars=_chars(entry, "harness"),
+                 problem=problem, given_model=model)
 
 
 class Setup:
@@ -329,14 +371,14 @@ class Setups:
 
     def entry(self, name: str) -> dict | None:
         """An agent's entry as the page's form shows it for a change: what `describe` leaves out
-        (its address, the NAME of its key's variable, the time limits its entry gives or "" for
-        the default), never a key."""
+        (its address, the NAME of its key's variable, the time limits and sizes its entry gives or
+        "" for the default), never a key."""
         a = self.get().agents.get(name)
         if a is None:
             return None
         return {"name": a.name, "kind": "model" if a.kind == "model" else (a.preset or "harness"), "url": a.url, "model": a.model if a.kind == "model" else a.given_model,
                 "key": a.key, "grant": a.grant, "by_hand": a.kind != "model" and not a.preset,
-                **{k: a.given_limits.get(k[:-len("_seconds")], "") for k in LIMIT_KEYS}}
+                **{k: a.given_limits.get(k[:-len("_seconds")], "") for k in LIMIT_KEYS}, **{k: a.chars.get(k, "") for k in CHAR_KEYS}}
 
     def __init__(self, path: Path | None = None, env=None):
         self.path = path or setup_path(env)
@@ -495,6 +537,16 @@ def call_model(agent: Agent, prompt: str, run: Run, env=None) -> str:
     return text
 
 
+def harness_env(agent: Agent, more_env=None) -> dict[str, str]:
+    """The environment a harness runs in: this process's, with the answer limit of its entry, or
+    none when its entry has none (not the one this server was started with)."""
+    env = {**os.environ, **(more_env or {})}
+    env.pop(ANSWER_ENV, None)
+    if agent.answer_chars:
+        env[ANSWER_ENV] = str(agent.answer_chars)
+    return env
+
+
 def run_harness(agent: Agent, prompt: str, run: Run, cwd: Path | None, seconds: int, more_env=None, task: str = "thread") -> str:
     """The harness's answer to one prompt: what it prints, run once in `cwd`. It is run with the
     command its grant allows, the locked one below the full grant, and never when it has none. The
@@ -507,7 +559,7 @@ def run_harness(agent: Agent, prompt: str, run: Run, cwd: Path | None, seconds: 
     argv = [word.replace(PLACE, prompt) for word in command]
     try:
         proc = subprocess.Popen(argv, cwd=str(cwd) if cwd else None, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
-                                env={**os.environ, **(more_env or {})}, start_new_session=True)
+                                env=harness_env(agent, more_env), start_new_session=True)
     except FileNotFoundError:
         raise AgentError(f"{agent.name} cannot be run: the command {command[0]} is not found on this machine") from None
     except OSError as err:
@@ -589,26 +641,28 @@ def thread_text(thread: dict, place: str) -> str:
     return "\n".join(lines)
 
 
-def note_part(body: str, at: tuple[int, int] | None) -> tuple[str, bool]:
-    """The note's text for a prompt: whole, or the part around the quote when it is very long."""
-    if len(body) <= NOTE_CHARS:
+def note_part(body: str, at: tuple[int, int] | None, chars: int = NOTE_CHARS) -> tuple[str, bool]:
+    """The note's text for a prompt: whole, or the `chars` around the quote when it is longer."""
+    if len(body) <= chars:
         return body, True
     mid = (at[0] + at[1]) // 2 if at else 0
-    start = max(0, min(mid - NOTE_CHARS // 2, len(body) - NOTE_CHARS))
-    return body[start:start + NOTE_CHARS], False
+    start = max(0, min(mid - chars // 2, len(body) - chars))
+    return body[start:start + chars], False
 
 
-def thread_prompt(what: str, name: str, body: str, thread: dict, at: tuple[int, int, bool] | None, path: str | None = None) -> str:
+def thread_prompt(what: str, name: str, body: str, thread: dict, at: tuple[int, int, bool] | None, path: str | None = None,
+                  chars: int = NOTE_CHARS) -> str:
     """What an agent is asked to answer one thread: self-contained, with the text it is about in
     it, and naming no tool of any harness. `what`: note, snippet or document; `path`: the file,
-    relative to the folder a harness runs in (None for a model, which reads nothing)."""
+    relative to the folder a harness runs in (None for a model, which reads nothing); `chars`: how
+    much of a long note it carries (the agent's note_chars)."""
     if at is None:
         place = f"The quoted text is no longer in the {what}."
     elif at[2]:
         place = f"The quoted text is in the {what} as quoted."
     else:
         place = f"The quoted text changed since; that part of the {what} now reads:\n{quoted(body[at[0]:at[1]])}"
-    part, whole = note_part(body, at)
+    part, whole = note_part(body, at, chars)
     kind = {"snippet": "a snippet, a building block in LaTeX,", "document": "a document, in LaTeX,"}.get(what, "a note, in markdown,")
     if thread.get("kind") == "comment":
         # the last sentence: a small model copies the way the thread is written above (it opens with a
@@ -898,11 +952,11 @@ def _blocks(lines: list[str]) -> list[tuple[int, int]]:
 
 def _entry_lines(name: str, fields: dict) -> list[str]:
     head = name if BARE.match(name) else json.dumps(name, ensure_ascii=False)
-    return [f"[agents.{head}]", *(f"{k} = {json.dumps(fields[k], ensure_ascii=False)}" for k in (*MANAGED, *LIMIT_KEYS) if fields.get(k) not in (None, ""))]
+    return [f"[agents.{head}]", *(f"{k} = {json.dumps(fields[k], ensure_ascii=False)}" for k in (*MANAGED, *NUMBER_KEYS) if fields.get(k) not in (None, ""))]
 
 
-def _seconds(key: str, value) -> int | None:
-    """A time limit as the form gives it: a number of seconds, or nothing for the default."""
+def _number(key: str, value) -> int | None:
+    """A time limit or a size as the form gives it: a whole number, or nothing for the default."""
     if isinstance(value, str):
         value = value.strip()
         if value == "":
@@ -910,8 +964,12 @@ def _seconds(key: str, value) -> int | None:
         value = int(value) if value.isascii() and value.isdigit() else value
     if value is None:
         return None
-    if isinstance(value, bool) or not isinstance(value, int) or not 1 <= value <= MAX_LIMIT:
-        raise SetupError(f"{LIMIT_WORDS[key]} is a whole number from 1 to {MAX_LIMIT}, or empty for the default")
+    if key in LIMIT_KEYS:
+        words, least, most, empty = LIMIT_WORDS[key], 1, str(MAX_LIMIT), "the default"
+    else:
+        words, least, most, empty = CHAR_WORDS[key], MIN_CHARS, f"{MAX_CHARS:,}", "no limit" if key == "answer_chars" else "the default"
+    if isinstance(value, bool) or not isinstance(value, int) or not least <= value <= int(most.replace(",", "")):
+        raise SetupError(f"{words} is a whole number from {least:,} to {most}, or empty for {empty}")
     return value
 
 
@@ -939,7 +997,11 @@ def checked_fields(fields: dict) -> dict:
     # and the entry's own line stays. A model is given none for Process, which it cannot do.
     for k in LIMIT_KEYS:
         if k in fields and not (kind == "model" and k == "process_seconds"):
-            out[k] = _seconds(k, fields[k])
+            out[k] = _number(k, fields[k])
+    # a size, the same way, for the kind it is for: how much of a note a model is sent, the answer limit of a harness
+    for k in CHAR_KEYS:
+        if k in fields and CHAR_FOR[k] == ("model" if kind == "model" else "harness"):
+            out[k] = _number(k, fields[k])
     return out
 
 
@@ -988,13 +1050,13 @@ def edited(text: str, name: str, fields: dict | None, env=None) -> str:
                 for n in reversed(gone):
                     del lines[n]
     else:
-        managed = {*MANAGED, *(k for k in LIMIT_KEYS if k in fields)}
+        managed = {*MANAGED, *(k for k in NUMBER_KEYS if k in fields)}
         if mine:
             a, b = mine[0]
             # a time limit that already reads as the form gave it: its line is not the form's to rewrite
             for line in lines[a + 1:b]:
                 k = KEY_LINE.match(line)
-                if k and k.group(1) in LIMIT_KEYS and k.group(1) in managed:
+                if k and k.group(1) in NUMBER_KEYS and k.group(1) in managed:
                     try:
                         same = tomllib.loads(line).get(k.group(1)) == fields[k.group(1)]
                     except tomllib.TOMLDecodeError:

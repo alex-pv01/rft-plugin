@@ -133,6 +133,10 @@
     const limits = state.limits || null
     const most = state.max_limit || 3600
     const seconds = task => el('input', { type: 'number', min: '1', max: String(most), step: '1', inputmode: 'numeric', autocomplete: 'off', placeholder: limits ? `${limits[task]} (the default)` : '' })
+    // how much of a note a model is sent, and the most one of rft's tools answers Claude Code, in characters: empty for the default (an older server has no such fields)
+    const chars = state.chars || null
+    const size = empty => el('input', { type: 'number', min: String(chars ? chars.min : 2000), max: String(chars ? chars.max : 1000000), step: '1', inputmode: 'numeric', autocomplete: 'off', placeholder: chars ? empty : '' })
+    const n = v => Number(v).toLocaleString('en-US')
     const f = {
       name: el('input', { type: 'text', maxlength: '40', autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false', placeholder: 'a name of your choice' }),
       kind: el('select', {}, (state.kinds || ['model']).map(k => el('option', { value: k, text: KIND[k] || k }))),
@@ -142,6 +146,8 @@
       grant: el('select', {}, Object.entries(GRANT).map(([v, text]) => el('option', { value: v, text }))),
       thread: seconds('thread'),
       process: seconds('process'),
+      note: size(chars ? `${chars.note_chars} (the default)` : ''),
+      answer: size('no limit (the default)'),
     }
     const models = el('datalist', { id: 'agent-models' })
     const listBtn = el('button', { type: 'button', text: 'List its models', title: 'Ask the endpoint which models it has' })
@@ -152,10 +158,12 @@
     const grantField = field('It may', f.grant, 'Below "change the project" a harness is run locked: it can read, and cannot write a file or run a command.', 'for-harness')
     const threadField = field('Seconds for a thread', f.thread, limits ? `How long it has to answer a thread. Empty: ${limits.thread}. A model on a slow machine, or a long note, can need several minutes. At most ${most}.` : '')
     const processField = field('Seconds for Process', f.process, limits ? `How long it has to process an inbox item. Empty: ${limits.process}. At most ${most}.` : '', 'for-harness')
+    const noteField = field('Characters of a note', f.note, chars ? `How much of a note a thread sends it, around the quoted text. Empty: ${n(chars.note_chars)}. A small context needs less: about 3 characters a token, and room left for the thread and the answer.` : '', 'for-model')
+    const answerField = field("Characters of a tool's answer", f.answer, chars ? `The most one of rft's tools answers it; a longer answer says how to ask for the rest. Empty: no limit. It has rft's tools only when it may change the project.` : '', 'for-harness')
     const saveBtn = el('button', { type: 'submit', class: 'primary', text: 'Save' })
     const form = el('form', { class: 'agent-form', autocomplete: 'off' },
       el('h3', { text: 'Add an agent' }),
-      field('Name', f.name), field('What it is', f.kind), urlField, keyField, modelField, grantField, threadField, processField,
+      field('Name', f.name), field('What it is', f.kind), urlField, keyField, modelField, grantField, threadField, processField, noteField, answerField,
       el('div', { class: 'agent-row' }, saveBtn, el('button', { type: 'button', text: 'Clear', onclick: () => fill(null) })))
     const shape = () => {
       const isModel = f.kind.value === 'model'
@@ -163,6 +171,8 @@
       grantField.hidden = isModel
       threadField.hidden = !limits
       processField.hidden = !limits || isModel  // a model cannot process an item
+      noteField.hidden = !chars || !isModel
+      answerField.hidden = !chars || f.kind.value !== 'claude-code'  // the one harness that can have rft's tools
       f.model.placeholder = isModel ? 'the name the endpoint knows it by' : 'optional: the model the harness is told to run'
     }
     let editing = null
@@ -179,6 +189,8 @@
       f.grant.value = entry && entry.kind !== 'model' ? entry.grant : 'text'
       f.thread.value = entry && entry.thread_seconds != null ? entry.thread_seconds : ''
       f.process.value = entry && entry.process_seconds != null ? entry.process_seconds : ''
+      f.note.value = entry && entry.note_chars != null ? entry.note_chars : ''
+      f.answer.value = entry && entry.answer_chars != null ? entry.answer_chars : ''
       models.replaceChildren()
       shape()
     }
@@ -200,7 +212,8 @@
       saveBtn.disabled = true
       // the limits go only as the form shows them: an empty one is the default, and one not shown is not sent, so the entry keeps its own
       const times = limits ? { thread_seconds: f.thread.value.trim(), ...(f.kind.value === 'model' ? {} : { process_seconds: f.process.value.trim() }) } : {}
-      const r = await post({ action: 'save', name, kind: f.kind.value, url: f.url.value, key: f.key.value.trim(), model: f.model.value.trim(), grant: f.grant.value, ...times })
+      const sizes = chars ? { ...(noteField.hidden ? {} : { note_chars: f.note.value.trim() }), ...(answerField.hidden ? {} : { answer_chars: f.answer.value.trim() }) } : {}
+      const r = await post({ action: 'save', name, kind: f.kind.value, url: f.url.value, key: f.key.value.trim(), model: f.model.value.trim(), grant: f.grant.value, ...times, ...sizes })
       saveBtn.disabled = false
       if (!r.ok) { say(`Not saved: ${r.error}.`, true); return }
       say(`${name} is saved in ${state.path}.`)
@@ -224,7 +237,9 @@
           f.model.focus()
         } })
         // a time limit that is not the default is said, for the tasks the agent may take
-        const own = limits && a.limits ? (a.tasks || []).filter(t => a.limits[t] && a.limits[t] !== limits[t]).map(t => ` · ${a.limits[t]} s for ${t === 'process' ? 'Process' : 'a thread'}`).join('') : ''
+        const own = (limits && a.limits ? (a.tasks || []).filter(t => a.limits[t] && a.limits[t] !== limits[t]).map(t => ` · ${a.limits[t]} s for ${t === 'process' ? 'Process' : 'a thread'}`).join('') : '')
+          + (a.chars && a.chars.note_chars ? ` · ${n(a.chars.note_chars)} characters of a note` : '')
+          + (a.chars && a.chars.answer_chars ? ` · tools answer at most ${n(a.chars.answer_chars)} characters` : '')
         return el('li', { class: a.problem ? 'off' : '' },
           el('span', { class: 'agent-name', text: a.name }),
           el('span', { class: 'muted', text: ` ${a.kind === 'model' ? `model ${a.model}` : a.preset || 'harness'} · ${a.grant_words} · ${a.where}${own}` }),

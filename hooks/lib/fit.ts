@@ -5,8 +5,8 @@
 // cut for good: it comes in parts (inParts).
 //
 // The limit is the session's, not the plugin's: a session has none unless its environment names
-// one (RFT_ANSWER_CHARS), which is how an agent the user set up is given its own. Claude, in a
-// chat, has none.
+// one (RFT_ANSWER_CHARS). A Claude Code agent the user set up is given the one of its entry
+// (answer_chars, in Agents…: server/rft_agents.py). Claude, in a chat, has none.
 
 /** The limit every session had until 2026-12-01: what a limit is measured against. */
 export const ANSWER_LIMIT = 8000

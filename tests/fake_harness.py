@@ -2,7 +2,8 @@
 """A stand-in for a harness (Claude Code, Codex) in the tests: a command that is given a prompt and
 prints its answer. It does what its environment says and records what it was given.
 
-    FAKE_HARNESS_RECORD   a file: one JSON line per run, {argv, cwd, prompt, stdin}
+    FAKE_HARNESS_RECORD   a file: one JSON line per run, {argv, cwd, prompt, stdin, answer_chars}
+                          (answer_chars: RFT_ANSWER_CHARS as it found it, or null)
     FAKE_HARNESS_ANSWER   a file holding the text it prints (default: "ok")
     FAKE_HARNESS_SLEEP    seconds it waits before answering (a harness that hangs)
     FAKE_HARNESS_EXIT     its exit code (default 0); the answer is then printed on stderr
@@ -23,7 +24,7 @@ def main() -> int:
     record = os.environ.get("FAKE_HARNESS_RECORD")
     if record:
         with open(record, "a", encoding="utf-8") as f:
-            f.write(json.dumps({"argv": argv, "cwd": os.getcwd(), "prompt": prompt, "stdin": stdin, "pid": os.getpid()}) + "\n")
+            f.write(json.dumps({"argv": argv, "cwd": os.getcwd(), "prompt": prompt, "stdin": stdin, "pid": os.getpid(), "answer_chars": os.environ.get("RFT_ANSWER_CHARS")}) + "\n")
     wait = float(os.environ.get("FAKE_HARNESS_SLEEP") or 0)
     if wait:
         time.sleep(wait)

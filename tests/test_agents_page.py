@@ -159,7 +159,7 @@ class AgentsPage(unittest.TestCase):
         b.js("document.querySelector('#threads .agent-open').click()")
         self.assertTrue(b.wait("!!document.querySelector('dialog.agent-setup[open]')"), "no dialog")
         # nothing is prefilled: where the model is, is the user's to say
-        self.assertEqual(b.js("[...document.querySelectorAll('dialog.agent-setup input')].map(i => i.value)"), ["", "", "", "", "", ""])
+        self.assertEqual(b.js("[...document.querySelectorAll('dialog.agent-setup input')].map(i => i.value)"), ["", "", "", "", "", "", "", ""])
         self.assertEqual(b.js("[...document.querySelectorAll('dialog.agent-setup .agent-form select')][0].value"), "model")
         self.shot("dialog-empty")
         # a list asked before the address is said
@@ -242,7 +242,7 @@ class AgentsPage(unittest.TestCase):
         self.assertIn('model = "qwen3:14b"\nthread_seconds = 600\n', self.setup_file.read_text())
         self.assertIn("model qwen3:14b · text only · runs on this machine · 600 s for a thread", b.js(row + ".textContent"))
         # a model's save says nothing of Process
-        self.assertEqual(b.js(SENT % "'api/agents'")[-1], {"action": "save", "name": "qwen", "kind": "model", "url": self.model.url, "key": "", "model": "qwen3:14b", "grant": "text", "thread_seconds": "600"})
+        self.assertEqual(b.js(SENT % "'api/agents'")[-1], {"action": "save", "name": "qwen", "kind": "model", "url": self.model.url, "key": "", "model": "qwen3:14b", "grant": "text", "thread_seconds": "600", "note_chars": ""})
         self.shot("limit-saved")
         # the form shows it again, and emptied it is the default again
         b.js(row + ".querySelector('button').click()")
@@ -261,6 +261,59 @@ class AgentsPage(unittest.TestCase):
         import time
         time.sleep(0.5)
         self.assertEqual((self.setup_file.read_text(), len(b.js(SENT % "'api/agents'")) - sent), (before, 1))  # the one request: the entry read for the form
+        self.assertEqual(b.errors, [])
+
+    def test_how_much_of_a_note_a_model_is_sent_and_how_much_claude_code_is_answered_are_set_in_the_form(self):
+        self.serve(SETUP)
+        b = self.b
+        self.open_note()
+        b.js("document.getElementById('agents-open').click()")
+        self.assertTrue(b.wait("!!document.querySelector('dialog.agent-setup[open]')"), "no dialog")
+        shown = "[9, 10].map(n => { const l = document.querySelector('dialog.agent-setup .agent-field:nth-of-type(' + n + ')'); return [l.querySelector('span').textContent, l.hidden, l.querySelector('input').value, l.querySelector('input').placeholder] })"
+        kind = "(k => { const s = document.querySelector('dialog.agent-setup .agent-form select'); s.value = k; s.dispatchEvent(new Event('change', { bubbles: true })) })(%s)"
+        note, answer = json.dumps(self.FIELD % (9, "input")), json.dumps(self.FIELD % (10, "input"))
+        row = "[...document.querySelectorAll('dialog.agent-setup .agent-list li')].find(li => li.querySelector('.agent-name').textContent === %s)"
+        save = "document.querySelector('dialog.agent-setup button[type=submit]').click()"
+        said = "document.querySelector('dialog.agent-setup .agent-msg').textContent"
+        # a model has how much of a note it is sent; Claude Code how much a tool answers it; Codex neither
+        self.assertEqual(b.js(shown), [["Characters of a note", False, "", "60000 (the default)"], ["Characters of a tool's answer", True, "", "no limit (the default)"]])
+        b.js(kind % "'claude-code'")
+        self.assertEqual([r[1] for r in b.js(shown)], [True, False])
+        b.js(kind % "'codex'")
+        self.assertEqual([r[1] for r in b.js(shown)], [True, True])
+        # qwen is sent 16,000 characters of a note
+        b.js((row % "'qwen'") + ".querySelector('button').click()")
+        self.assertTrue(b.wait("document.querySelector(%s).value === 'qwen3:14b'" % json.dumps(self.FIELD % (5, "input"))), "the entry did not come")
+        self.type(self.FIELD % (9, "input"), "16000")
+        self.shot("note-chars-filled")
+        b.js(save)
+        self.assertTrue(b.wait("%s.includes('qwen is saved in')" % said), b.js(said))
+        self.assertIn('model = "qwen3:14b"\nnote_chars = 16000\n', self.setup_file.read_text())
+        self.assertIn("16,000 characters of a note", b.js((row % "'qwen'") + ".textContent"))
+        self.assertNotIn("answer_chars", b.js(SENT % "'api/agents'")[-1])
+        # a Claude Code agent whose tools answer at most 8,000 characters
+        self.type(self.FIELD % (1, "input"), "cc")
+        b.js(kind % "'claude-code'")
+        b.js("(() => { const s = document.querySelector(%s); s.value = 'change'; s.dispatchEvent(new Event('change', { bubbles: true })) })()" % json.dumps(self.FIELD % (6, "select")))
+        self.type(self.FIELD % (10, "input"), "8000")
+        b.js(save)
+        self.assertTrue(b.wait("%s.includes('cc is saved in')" % said), b.js(said))
+        self.assertIn('[agents.cc]\nkind = "claude-code"\ngrant = "change"\nanswer_chars = 8000\n', self.setup_file.read_text())
+        self.assertIn("tools answer at most 8,000 characters", b.js((row % "'cc'") + ".textContent"))
+        self.assertNotIn("note_chars", b.js(SENT % "'api/agents'")[-1])
+        self.shot("answer-chars-saved")
+        # read back by the form, and emptied it is no limit again
+        b.js((row % "'cc'") + ".querySelector('button').click()")
+        self.assertTrue(b.wait("document.querySelector(%s).value === '8000'" % answer), "the limit did not come back")
+        self.type(self.FIELD % (10, "input"), "")
+        b.js(save)
+        self.assertTrue(b.wait("!%s.textContent.includes('tools answer at most')" % (row % "'cc'")), "the limit is still said")
+        self.assertNotIn("answer_chars", self.setup_file.read_text())
+        # under the least, the browser itself refuses it: nothing is sent
+        b.js((row % "'qwen'") + ".querySelector('button').click()")
+        self.assertTrue(b.wait("document.querySelector(%s).value === '16000'" % note), "the size did not come back")
+        self.type(self.FIELD % (9, "input"), "500")
+        self.assertTrue(b.js("document.querySelector(%s).validity.rangeUnderflow" % note))
         self.assertEqual(b.errors, [])
 
     def test_the_setup_on_a_phone(self):
@@ -304,7 +357,7 @@ class AgentsPage(unittest.TestCase):
         self.assertLessEqual(e["right"], 1500)
         b.js("document.getElementById('agents-open').click()")
         self.assertTrue(b.wait("!!document.querySelector('dialog.agent-setup[open]')"), "the entry opened no dialog")
-        self.assertEqual(b.js("[...document.querySelectorAll('dialog.agent-setup input')].map(i => i.value)"), ["", "", "", "", "", ""])
+        self.assertEqual(b.js("[...document.querySelectorAll('dialog.agent-setup input')].map(i => i.value)"), ["", "", "", "", "", "", "", ""])
         b.js("document.querySelector('dialog.agent-setup .agent-head button').click()")
         self.assertTrue(b.wait("!document.querySelector('dialog.agent-setup')"))
         self.shot("bar-entry")

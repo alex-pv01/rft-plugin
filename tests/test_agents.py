@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -198,6 +199,10 @@ class SetupTest(unittest.TestCase):
             "kind": ('[agents.a]\nkind = "robot"', "kind is one of"),
             "the chat's name": ('[agents.Chat]\nkind = "model"\nurl = "http://localhost:1/v1"\nmodel = "m"', "connected Claude Code chat"),
             "a limit": ('[agents.a]\nkind = "model"\nurl = "http://localhost:1/v1"\nmodel = "m"\nthread_seconds = 0', "thread_seconds"),
+            "a note size": ('[agents.a]\nkind = "model"\nurl = "http://localhost:1/v1"\nmodel = "m"\nnote_chars = 500', "note_chars is a number of characters from 2,000 to 1,000,000"),
+            "a note size for a harness": ('[agents.a]\nkind = "claude-code"\nnote_chars = 16000', "note_chars is for a model"),
+            "an answer limit for a model": ('[agents.a]\nkind = "model"\nurl = "http://localhost:1/v1"\nmodel = "m"\nanswer_chars = 8000', "answer_chars is for a harness"),
+            "an answer limit as text": ('[agents.a]\nkind = "claude-code"\nanswer_chars = "8000"', "answer_chars is a number of characters"),
         }
         good = '\n[agents.good]\nkind = "model"\nurl = "http://127.0.0.1:1/v1"\nmodel = "m"\n'
         for name, (text, says) in wrong.items():
@@ -212,6 +217,27 @@ class SetupTest(unittest.TestCase):
         broken = setup_of("[agents.a\nkind =")
         self.assertEqual((broken.agents, broken.errors[0]["name"]), ({}, ""))
         self.assertIn("cannot be read as TOML", broken.errors[0]["error"])
+
+    def test_how_much_of_a_note_a_model_is_sent_and_how_much_a_harness_is_answered(self):
+        s = setup_of('[agents.q]\nkind = "model"\nurl = "http://localhost:1/v1"\nmodel = "m"\nnote_chars = 16000\n'
+                     '[agents.cc]\nkind = "claude-code"\ngrant = "change"\nanswer_chars = 8000\n'
+                     '[agents.plain]\nkind = "model"\nurl = "http://localhost:1/v1"\nmodel = "m"\n'
+                     '[agents.cc2]\nkind = "claude-code"\n')
+        self.assertEqual(s.errors, [])
+        q, cc, plain, cc2 = (s.agents[n] for n in ("q", "cc", "plain", "cc2"))
+        self.assertEqual((q.note_chars, q.answer_chars), (16000, None))
+        self.assertEqual((cc.note_chars, cc.answer_chars), (rft_agents.NOTE_CHARS, 8000))
+        # empty: a model is sent 60,000 characters of a note, and a harness's answers have no limit
+        self.assertEqual((plain.note_chars, plain.answer_chars, cc2.answer_chars), (60_000, None, None))
+        # the page is told what is not the default
+        self.assertEqual([a.describe()["chars"] for a in (q, cc, plain, cc2)], [{"note_chars": 16000}, {"answer_chars": 8000}, {}, {}])
+
+    def test_the_answer_limit_is_the_one_the_session_side_reads(self):
+        fit = (HERE.parent / "hooks" / "lib" / "fit.ts").read_text(encoding="utf-8")
+        self.assertIn(f"export const LIMIT_ENV = '{rft_agents.ANSWER_ENV}'", fit)
+        self.assertIn(f"export const MIN_LIMIT = {rft_agents.MIN_CHARS}", fit)
+        register = (HERE.parent / "hooks" / "register.tsx").read_text(encoding="utf-8")
+        self.assertIn(f"$.env.get('{rft_agents.ANSWER_ENV}')", register)
 
     def test_a_default_names_an_agent_that_may_do_the_task(self):
         s = setup_of(SETUP.replace('process = "reader"', 'process = "qwen"'))
@@ -286,6 +312,7 @@ class AgentsRouteTest(unittest.TestCase):
             self.assertIn("TEST_DEEPSEEK_KEY is not set", got["agents"][1]["problem"])
             relay.take()  # a chat's server asked for what waits: a chat is there
             self.assertTrue(self.get(port)["chat"])
+            self.assertEqual(got["chars"], {"note_chars": 60_000, "min": 2_000, "max": 1_000_000})
 
 
 def note(nid, kind, status, parent, title):
@@ -579,6 +606,27 @@ class ModelThreadTest(Served):
         self.assertTrue(prompt.endswith('Begin with the first words of the reply itself: no heading, no name or number of the thread, and no ">" before your lines.'), prompt[-200:])
 
 
+    def test_a_model_with_a_note_size_of_its_own_is_sent_that_much_around_the_quoted_text(self):
+        self.write_setup(self.AGENTS.replace('model = "qwen3:14b"', 'model = "qwen3:14b"\nnote_chars = 4000', 1))
+        long = CASES["note"]["text"].replace("## Result\n", "## Result\n" + "START " + "x" * 9_000 + "\n") + "y" * 9_000 + " END\n"
+        self.e02.write_text(long, encoding="utf-8")
+        tid = self.new_thread()
+        self.comment(action="ask", thread=tid, agent="qwen")
+        self.wait()
+        prompt = self.model.prompts[-1]
+        self.assertIn("Text of E02.", prompt)
+        self.assertIn("the part of it around the quoted text", prompt)
+        self.assertNotIn("START", prompt)
+        self.assertNotIn(" END", prompt)
+        self.assertLess(len(prompt), 4000 + 3000)
+        # the same note within 60,000 characters goes whole to a model that keeps the default
+        self.write_setup(self.AGENTS)
+        tid = self.new_thread()
+        self.comment(action="ask", thread=tid, agent="qwen")
+        self.wait()
+        self.assertIn(" END", self.model.prompts[-1])
+
+
 class TaskTest(Served):
     """A launched task: one at a time per thread, shown, limited in time, cancelled by the user."""
 
@@ -705,6 +753,7 @@ kind = "harness"
 run = [PY, HARNESS, "--full"]
 locked = [PY, HARNESS, "--locked"]
 grant = "change"
+answer_chars = 8000
 
 [agents.loose]
 kind = "harness"
@@ -760,6 +809,16 @@ class HarnessThreadTest(Served):
         (run,) = self.harness.runs
         self.assertEqual(run["argv"], ["--full"])
         self.assertIn("Text of E02.", run["stdin"])
+
+    def test_it_is_given_the_answer_limit_of_its_entry_and_none_when_its_entry_has_none(self):
+        # the server's own environment has a limit (the chat it came from was started with one): the entry decides
+        with unittest.mock.patch.dict(os.environ, {"RFT_ANSWER_CHARS": "3000"}):
+            self.set("Yes.")
+            self.ask("writer")
+            self.assertEqual(self.wait().state, "done")
+            self.ask("reader")
+            self.assertEqual(self.wait("thread:E02:c2").state, "done")
+        self.assertEqual([(r["argv"][0], r["answer_chars"]) for r in self.harness.runs], [("--full", "8000"), ("--locked", None)])
 
     def test_the_prompt_names_the_file_and_asks_for_no_change(self):
         tid, _ = self.ask("reader", "suggestion", "Say how many seeds.")
@@ -1217,6 +1276,34 @@ class EditSetupTest(unittest.TestCase):
             self.edit("", "cc", {"kind": "claude-code", "grant": "read", "process_seconds": "soon"})
         self.assertIn("Seconds for Process is a whole number", str(got.exception))
 
+    def test_a_size_from_the_form_is_written_changed_and_taken_out(self):
+        model = {"kind": "model", "url": "http://localhost:11434/v1", "model": "qwen3:8b"}
+        # a model takes how much of a note it is sent, and no answer limit (it calls no tool)
+        out = self.edit("", "qwen", {**model, "note_chars": " 16000 ", "answer_chars": "8000"})
+        self.assertTrue(out.endswith('\n[agents.qwen]\nkind = "model"\nurl = "http://localhost:11434/v1"\nmodel = "qwen3:8b"\nnote_chars = 16000\n'), out)
+        self.assertEqual(setup_of(out).agents["qwen"].note_chars, 16000)
+        # a harness takes an answer limit, and no note size
+        cc = {"kind": "claude-code", "grant": "change"}
+        out = self.edit("", "cc", {**cc, "answer_chars": "8000", "note_chars": "16000"})
+        self.assertTrue(out.endswith('\n[agents.cc]\nkind = "claude-code"\ngrant = "change"\nanswer_chars = 8000\n'), out)
+        self.assertEqual(setup_of(out).agents["cc"].answer_chars, 8000)
+        # not sent, the entry keeps its own; sent as it is, the file is the same; another, the one line changes
+        self.assertEqual(self.edit(out, "cc", cc), out)
+        self.assertEqual(self.edit(out, "cc", {**cc, "answer_chars": 8000}), out)
+        self.assertEqual(self.edit(out, "cc", {**cc, "answer_chars": "20000"}), out.replace("answer_chars = 8000", "answer_chars = 20000"))
+        # emptied: the line is taken out, and there is no limit again
+        gone = self.edit(out, "cc", {**cc, "answer_chars": ""})
+        self.assertEqual(gone, out.replace("answer_chars = 8000\n", ""))
+        self.assertIsNone(setup_of(gone).agents["cc"].answer_chars)
+        # what is no number of characters is refused, in the form's own words
+        for bad in ("1999", "1000001", "lots", "8e3", "1.5", 0, True, ["8000"]):
+            with self.assertRaises(rft_agents.SetupError, msg=repr(bad)) as got:
+                self.edit("", "qwen", {**model, "note_chars": bad})
+            self.assertIn("Characters of a note is a whole number from 2,000 to 1,000,000, or empty for the default", str(got.exception), repr(bad))
+            with self.assertRaises(rft_agents.SetupError, msg=repr(bad)) as got:
+                self.edit("", "cc", {**cc, "answer_chars": bad})
+            self.assertIn("Characters of a tool's answer is a whole number from 2,000 to 1,000,000, or empty for no limit", str(got.exception), repr(bad))
+
     def test_an_agent_removed_takes_its_lines_and_its_default(self):
         out = self.edit(BY_HAND, "qwen", None)
         self.assertEqual(out, """# my agents, kept by hand
@@ -1302,12 +1389,12 @@ class SetupRouteTest(Served):
 
     def test_the_form_reads_an_entry_changes_it_and_removes_it(self):
         self.agents(action="save", name="far", kind="model", url="https://api.example.com/v1", model="big", key="TEST_KEY")
-        self.assertEqual(self.agents(action="entry", name="far"), (200, {"name": "far", "kind": "model", "url": "https://api.example.com/v1", "model": "big", "key": "TEST_KEY", "grant": "text", "by_hand": False, "thread_seconds": "", "process_seconds": ""}))
+        self.assertEqual(self.agents(action="entry", name="far"), (200, {"name": "far", "kind": "model", "url": "https://api.example.com/v1", "model": "big", "key": "TEST_KEY", "grant": "text", "by_hand": False, "thread_seconds": "", "process_seconds": "", "note_chars": "", "answer_chars": ""}))
         self.assertNotIn("sk-secret", self.setup_file.read_text())
         told = json.dumps(self.call("GET", "/api/agents")[1])
         self.assertNotIn("TEST_KEY", told)   # the list never names the variable; the form's own read does
         self.agents(action="save", name="cc", kind="claude-code", grant="read", model="opus")
-        self.assertEqual(self.agents(action="entry", name="cc")[1], {"name": "cc", "kind": "claude-code", "url": "", "model": "opus", "key": "", "grant": "read", "by_hand": False, "thread_seconds": "", "process_seconds": ""})
+        self.assertEqual(self.agents(action="entry", name="cc")[1], {"name": "cc", "kind": "claude-code", "url": "", "model": "opus", "key": "", "grant": "read", "by_hand": False, "thread_seconds": "", "process_seconds": "", "note_chars": "", "answer_chars": ""})
         # a time limit: saved from the form, told to the list, read back by the form, and taken out when emptied
         status, got = self.agents(action="save", name="cc", kind="claude-code", grant="read", model="opus", thread_seconds="300", process_seconds="")
         self.assertEqual((status, got["limits"], got["max_limit"], [a["limits"] for a in got["agents"]]), (200, {"thread": 120, "process": 600}, 3600, [{"thread": 120, "process": 600}, {"thread": 300, "process": 600}]))
@@ -1320,6 +1407,21 @@ class SetupRouteTest(Served):
         self.assertEqual((status, "Seconds for a thread is a whole number from 1 to 3600" in got["error"]), (422, True))
         self.agents(action="save", name="cc", kind="claude-code", grant="read", model="opus", thread_seconds="", process_seconds="")
         self.assertNotIn("_seconds", self.setup_file.read_text())
+        # an answer limit, the same way: saved, told to the list, read back, refused out of its range, taken out when emptied
+        status, got = self.agents(action="save", name="cc", kind="claude-code", grant="change", model="opus", answer_chars="8000")
+        self.assertEqual((status, got["chars"], [a["chars"] for a in got["agents"]]), (200, {"note_chars": 60_000, "min": 2_000, "max": 1_000_000}, [{}, {"answer_chars": 8000}]))
+        self.assertIn("answer_chars = 8000\n", self.setup_file.read_text())
+        self.assertEqual(self.agents(action="entry", name="cc")[1]["answer_chars"], 8000)
+        status, got = self.agents(action="save", name="cc", kind="claude-code", grant="change", model="opus", answer_chars="100")
+        self.assertEqual((status, "Characters of a tool's answer is a whole number from 2,000 to 1,000,000" in got["error"]), (422, True))
+        self.agents(action="save", name="cc", kind="claude-code", grant="read", model="opus", answer_chars="")
+        self.assertNotIn("_chars", self.setup_file.read_text())
+        # how much of a note a model is sent
+        status, got = self.agents(action="save", name="far", kind="model", url="https://api.example.com/v1", model="big", key="TEST_KEY", note_chars="16000")
+        self.assertEqual((status, got["agents"][0]["chars"]), (200, {"note_chars": 16000}))
+        self.assertEqual(self.agents(action="entry", name="far")[1]["note_chars"], 16000)
+        self.agents(action="save", name="far", kind="model", url="https://api.example.com/v1", model="big", key="TEST_KEY", note_chars="")
+        self.assertNotIn("_chars", self.setup_file.read_text())
         status, got = self.agents(action="save", name="far", kind="model", url="https://api.example.com/v1", model="bigger", key="TEST_KEY")
         self.assertEqual((status, [a["model"] for a in got["agents"]]), (200, ["bigger", ""]))
         status, got = self.agents(action="remove", name="far")
