@@ -1402,6 +1402,20 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(limits(re.search(r"const LIMITS = \{(.*?)\}", js).group(1)), rft_server.PRIORITY_LIMITS)
         self.assertEqual(words(re.search(r"const OPEN = \[(.*?)\]", js).group(1)), rft_server.OPEN_STATUSES)
 
+    def test_the_page_knows_a_notes_claim_and_the_menus_statuses_as_the_plugin_does(self):
+        """The sections that hold a note's claim (a verified note's edit there asks first), as
+        SUBSTANCE in hooks/lib/verify.ts and server/rft_manuscript.py; the status menu's statuses,
+        as VIEW_STATUSES in hooks/lib/ops.ts and the server."""
+        root = Path(__file__).resolve().parents[1]
+        claims = lambda s: {k: re.findall(r"'([^']+)'", v) for k, v in re.findall(r"(\w+): \[([^\]]*)\]", s)}
+        app = (root / "web" / "app.js").read_text()
+        ts = (root / "hooks" / "lib" / "verify.ts").read_text()
+        self.assertEqual(claims(re.search(r"const CLAIM = \{(.*?)\}\n", app).group(1)), claims(re.search(r"export const SUBSTANCE[^=]*= \{(.*?)\n\}", ts, re.S).group(1)))
+        self.assertEqual(claims(re.search(r"const CLAIM = \{(.*?)\}\n", app).group(1)), rft_manuscript.SUBSTANCE)
+        words = lambda s: tuple(re.findall(r"'(\w+)'", s))
+        self.assertEqual(words(re.search(r"const MENU_STATUSES = \[(.*?)\]", app).group(1)), rft_server.VIEW_STATUSES)
+        self.assertEqual(words(re.search(r"export const VIEW_STATUSES = \[(.*?)\]", (root / "hooks" / "lib" / "ops.ts").read_text()).group(1)), rft_server.VIEW_STATUSES)
+
     # ------------------------------------------------------------ dates and deadlines
 
     def dates(self, payload, **kw):

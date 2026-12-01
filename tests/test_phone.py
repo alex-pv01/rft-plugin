@@ -190,7 +190,7 @@ SCREENS = [
     ("tree", [page("tree"), QUEUE_BUTTON]),
     ("menu", [page("tree"), OPEN_MENU]),
     ("note", [page("tree"), tap_node("D00")]),
-    ("note-edit", [page("tree"), tap_node("E07"), "document.getElementById('drawer-edit').click()"]),
+    ("note-edit", [page("tree"), tap_node("E07"), "document.querySelector('#note .sec-edit').click()"]),
     ("notes-open", [page("tree"), tap_node("D00"), tap_node("E07", ctrl=True), "document.getElementById('drawer-opened').click()"]),
     ("filters", [page("tree"), "document.getElementById('filters-toggle').click()"]),
     ("pad", [page("tree"), "document.getElementById('pad-toggle').click()"]),
@@ -646,6 +646,130 @@ class PhoneTest(unittest.TestCase):
         self.assertTrue(self.b.wait("!document.getElementById('tab-list').hidden"))
         self.b.tap("#tab-list .tab-row:first-child .tab-go")
         self.assertTrue(self.b.wait(f"{self.FRONT} === 'D00' && document.getElementById('tab-list').hidden"))
+        self.assertEqual(self.b.errors, [])
+
+    # a section of the note shown, by its heading
+    SECTION = "[...document.querySelectorAll('#note section.sec')].find(s => s.querySelector('h2') && s.querySelector('h2').textContent.trim().startsWith(%s))"
+
+    def dblclick_at(self, x, y):
+        for n in (1, 2):
+            self.b.call("Input.dispatchMouseEvent", type="mousePressed", x=x, y=y, button="left", clickCount=n)
+            self.b.call("Input.dispatchMouseEvent", type="mouseReleased", x=x, y=y, button="left", clickCount=n)
+        time.sleep(0.5)
+
+    def dblclick_section(self, title, part="p"):
+        self.b.js(f"({self.SECTION % json.dumps(title)}).querySelector({json.dumps(part)}).scrollIntoView({{ block: 'center' }})")
+        time.sleep(0.2)
+        x, y = self.b.js(f"(() => {{ const r = ({self.SECTION % json.dumps(title)}).querySelector({json.dumps(part)}).getBoundingClientRect(); return [r.left + 12, r.top + 8] }})()")  # its first line: a link may start another
+        self.dblclick_at(x, y)
+
+    def key(self, name, code=None):
+        codes = {"Enter": 13, "Escape": 27, "ArrowDown": 40}
+        for kind in ("keyDown", "keyUp"):
+            self.b.call("Input.dispatchKeyEvent", type=kind, key=name, code=code or name, windowsVirtualKeyCode=codes.get(name, 0))
+        time.sleep(0.3)
+
+    BOX = "document.querySelector('#note .sec-editor textarea')"
+    MSG = "(document.querySelector('#note .sec-msg') || {}).textContent"
+
+    def test_desk_edit_a_section_in_place(self):
+        """Situations (a) and (c): a section of E07 opened in place by a double-click, typed in and
+        saved by itself into the file, every other byte as it was; bold from the toolbar; a link by
+        `[[` and the picker; Esc draws the note again. A write elsewhere in the note meanwhile is
+        kept; one to the same section asks, and Keep mine writes over that section alone. The
+        tree's own list does not open; empty sections say so; a verified note's claim asks once."""
+        p = next((self.tmp / "vault" / "experiments").glob("E07 *.md"))
+        before = p.read_text(encoding="utf-8")
+        self.addCleanup(p.write_text, before, encoding="utf-8")
+        self.desk()
+        self.screen([page("tree")])
+        self.click_node("E07")
+        self.assertTrue(self.b.wait(f"{self.FRONT} === 'E07' && document.querySelectorAll('#note section.sec').length === 5"), "the sections are not in the page")
+        # the empty ones say so; no whole-note editor
+        self.assertEqual(self.b.js("[document.querySelectorAll('#note .sec-empty').length, document.getElementById('drawer-edit').hidden]"), [2, True])
+        # the tree's own list does not open
+        self.dblclick_section("Children in the tree", "h2")
+        self.assertFalse(self.b.js(f"Boolean({self.BOX})"))
+        # Result, double-clicked: its markdown in place, the caret at its end
+        self.dblclick_section("Result")
+        self.assertTrue(self.b.wait(f"Boolean({self.BOX})"), "the section did not open")
+        self.assertEqual(self.b.js(f"{self.BOX}.value"), "## Result\nAt magnitude 15 the gap closes at 5k and 10k images, but not at 1k (still 1.9 ± 0.7 points).")
+        self.b.call("Input.insertText", text="\nRerun with 3 seeds.")
+        self.assertTrue(self.b.wait(f"{self.MSG} === 'Saved'", 5), self.b.js(self.MSG))
+        want = before.replace("(still 1.9 ± 0.7 points).\n", "(still 1.9 ± 0.7 points).\nRerun with 3 seeds.\n")
+        self.assertEqual(p.read_text(encoding="utf-8"), want)
+        # bold, from the toolbar, on a selection
+        self.b.js(f"(() => {{ const b = {self.BOX}, i = b.value.indexOf('3 seeds'); b.setSelectionRange(i, i + 7) }})()")
+        self.click_el("#note .sec-tools [data-tool=b]")
+        self.assertTrue(self.b.wait(f"{self.BOX}.value.endsWith('Rerun with **3 seeds**.') && {self.MSG} === 'Saved'", 5), self.b.js(f"[{self.BOX}.value, {self.MSG}]"))
+        # a link: [[ and part of its id, the picker, Enter
+        self.b.js(f"(() => {{ const b = {self.BOX}; b.focus(); b.setSelectionRange(b.value.length, b.value.length) }})()")
+        self.b.call("Input.insertText", text=" See [[R01")
+        self.assertTrue(self.b.wait("document.querySelector('#note .link-pick .lp-item.on') && document.querySelector('#note .link-pick .lp-item.on').textContent.startsWith('R01 ')"), "no picker")
+        self.key("Enter")
+        self.assertTrue(self.b.js(f"{self.BOX}.value.endsWith(' See [[R01 Cubuk 2019 RandAugment, no separate search phase]]')"), self.b.js(f"{self.BOX}.value"))
+        self.assertFalse(self.b.js("Boolean(document.querySelector('#note .link-pick'))"))
+        # Esc: the note drawn again, saved
+        self.key("Escape")
+        self.assertTrue(self.b.wait(f"!{self.BOX} && document.querySelector('#note strong') && [...document.querySelectorAll('#note strong')].some(s => s.textContent === '3 seeds')"))
+        self.assertTrue(self.b.wait(f"({self.SECTION % json.dumps('Result')}).textContent.includes('R01 Cubuk 2019')"))
+        self.assertTrue(self.b.wait("document.querySelectorAll('#note section.sec').length === 5"))
+        self.assertIn("Rerun with **3 seeds**. See [[R01 Cubuk 2019 RandAugment, no separate search phase]]\n\n## Directions found", p.read_text(encoding="utf-8"))
+        # opened again; meanwhile another section is written (as Claude would): typing goes into the newer text
+        self.dblclick_section("Result")
+        self.assertTrue(self.b.wait(f"Boolean({self.BOX})"))
+        p.write_text(p.read_text(encoding="utf-8").replace("Magnitude 5, 9, 15;", "Magnitude 5, 9, 15, 20;"), encoding="utf-8")
+        self.b.call("Input.insertText", text=" Done.")
+        self.assertTrue(self.b.wait(f"{self.MSG} === 'Saved'", 5), self.b.js(self.MSG))
+        now = p.read_text(encoding="utf-8")
+        self.assertIn("Magnitude 5, 9, 15, 20;", now)
+        self.assertIn("phase]] Done.\n", now)
+        # the same section written meanwhile: asked; Keep mine writes over this section alone
+        p.write_text(now.replace("Rerun with", "Claude's line.\nRerun with"), encoding="utf-8")
+        self.b.call("Input.insertText", text=" Mine.")
+        self.assertTrue(self.b.wait(f"{self.MSG}.includes('changed since you opened it') && !document.querySelector('#note .sec-conflict.primary').hidden", 5), self.b.js(self.MSG))
+        self.click_el("#note .sec-conflict.primary")
+        self.assertTrue(self.b.wait(f"{self.MSG} === 'Saved'", 5), self.b.js(self.MSG))
+        now = p.read_text(encoding="utf-8")
+        self.assertNotIn("Claude's line.", now)
+        self.assertIn("Magnitude 5, 9, 15, 20;", now)
+        self.assertIn("phase]] Done. Mine.\n\n## Directions found", now)
+        self.key("Escape")
+        # a verified note: its claim asks once, the second double-click opens it
+        p.write_text(now.replace("status: done", "status: verified", 1), encoding="utf-8")
+        self.assertTrue(self.b.wait("document.getElementById('drawer-status') && document.getElementById('drawer-status').value === 'verified'", 8))
+        time.sleep(1)  # the note's text, read again after its head
+        self.dblclick_section("Result")
+        self.assertFalse(self.b.js(f"Boolean({self.BOX})"))
+        self.assertIn("sends it to review", self.b.js("document.getElementById('notice').textContent"))
+        self.dblclick_section("Result")
+        self.assertTrue(self.b.wait(f"Boolean({self.BOX})"))
+        self.key("Escape")
+        # another section of a verified note opens at once
+        self.dblclick_section("What")
+        self.assertTrue(self.b.wait(f"Boolean({self.BOX}) && {self.BOX}.value.startsWith('## What')"))
+        self.key("Escape")
+        self.assertEqual(self.b.errors, [])
+
+    def test_phone_edits_a_section_with_its_pen(self):
+        """On a phone a section opens at a tap on its ✎; the toolbar sits at the bottom, above the
+        keyboard; the text saves itself."""
+        p = next((self.tmp / "vault" / "experiments").glob("E07 *.md"))
+        before = p.read_text(encoding="utf-8")
+        self.addCleanup(p.write_text, before, encoding="utf-8")
+        w, h = SIZES[0]
+        self.b.size(w, h)
+        self.screen([page("tree"), tap_node("E07")])
+        self.assertTrue(self.b.wait("document.querySelectorAll('#note .sec-edit').length === 4"), "no pen on the sections")
+        self.b.js(f"({self.SECTION % json.dumps('What')}).scrollIntoView({{ block: 'center' }})")
+        self.b.tap(f"#note section.sec[data-sec='0'] .sec-edit")
+        self.assertTrue(self.b.wait(f"Boolean({self.BOX})"), "the section did not open")
+        bottom = self.b.js("(() => { const r = document.querySelector('#note .sec-tools').getBoundingClientRect(); return [Math.round(r.bottom) === innerHeight, r.height >= 44] })()")
+        self.assertEqual(bottom, [True, True])
+        self.b.js(f"(() => {{ const b = {self.BOX}; b.focus(); b.setSelectionRange(b.value.length, b.value.length) }})()")
+        self.b.call("Input.insertText", text=" On the phone.")
+        self.assertTrue(self.b.wait(f"{self.MSG} === 'Saved'", 5), self.b.js(self.MSG))
+        self.assertIn("5 seeds per size. On the phone.\n", p.read_text(encoding="utf-8"))
         self.assertEqual(self.b.errors, [])
 
     def test_back_closes_what_is_open(self):

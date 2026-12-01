@@ -1701,6 +1701,7 @@ export const register: Register = (on, options) => {
         filters: await $.fs.read(join(root, ASSET_PATHS.filters)),
         kanban: await $.fs.read(join(root, ASSET_PATHS.kanban)),
         tabs: await $.fs.read(join(root, ASSET_PATHS.tabs)),
+        sections: await $.fs.read(join(root, ASSET_PATHS.sections)),
         schedule: await $.fs.read(join(root, ASSET_PATHS.schedule)),
         layout: await $.fs.read(join(root, ASSET_PATHS.layout)),
         concepts: await $.fs.read(join(root, ASSET_PATHS.concepts)),

@@ -103,6 +103,7 @@ PAGE_FILES = {
     "/filters.js": ("filters.js", "text/javascript; charset=utf-8"),
     "/kanban.js": ("kanban.js", "text/javascript; charset=utf-8"),
     "/tabs.js": ("tabs.js", "text/javascript; charset=utf-8"),
+    "/sections.js": ("sections.js", "text/javascript; charset=utf-8"),
     "/schedule.js": ("schedule.js", "text/javascript; charset=utf-8"),
     "/layout.js": ("layout.js", "text/javascript; charset=utf-8"),
     "/concepts.js": ("concepts.js", "text/javascript; charset=utf-8"),

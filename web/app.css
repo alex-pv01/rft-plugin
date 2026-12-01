@@ -1657,3 +1657,37 @@ body.note-window #drawer { border-left: 0; }
   .tab-go, .tab-row .tab-close, #tab-list-close { min-height: 44px; min-width: 44px; font-size: 16px; }
   .tab-go { padding: 0 12px; }
 }
+
+/* ---------------------------------------------------------------- a note edited one section at a time, in place (docs/adr/0011) */
+#note section.sec { position: relative; }
+#note h2 .sec-edit { margin-left: 6px; padding: 1px 4px; vertical-align: 1px; border-color: transparent; background: transparent;
+  color: var(--muted); opacity: 0; font-size: 12px; }
+#note h2 .sec-edit .ico { width: 14px; height: 14px; }
+#note section.sec:hover .sec-edit, #note .sec-edit:focus-visible { opacity: 1; }
+#note .sec-edit:hover { color: var(--accent); border-color: var(--line); }
+#note .sec-empty { color: var(--muted); font-style: italic; font-size: 0.9em; }
+.sec-editor { display: flex; flex-direction: column; gap: 4px; margin: 6px -8px 10px; padding: 6px 8px; border: 1px solid var(--accent);
+  border-radius: 8px; background: var(--bg); }
+.sec-tools { display: flex; flex-wrap: wrap; gap: 4px; }
+.sec-tools button { min-width: 30px; padding: 2px 7px; display: inline-flex; align-items: center; justify-content: center; }
+.sec-text { width: 100%; min-height: 3.5em; resize: none; overflow: hidden; padding: 4px 2px; border: 0; background: transparent;
+  color: var(--fg); outline: none; tab-size: 4; font: calc(13.5px * var(--font-scale))/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.sec-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 1.4em; font-size: 12px; }
+.sec-bar .sec-msg { flex: 1; min-width: 10em; }
+.sec-bar .sec-msg.error { color: var(--dropped); }
+.sec-conflict[hidden] { display: none; }
+.link-pick { border: 1px solid var(--line); border-radius: 6px; background: var(--panel); max-height: 15em; overflow: auto; padding: 2px; }
+.lp-item { padding: 3px 8px; border-radius: 4px; cursor: pointer; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 0.92em; }
+.lp-item.on, .lp-item:hover { background: color-mix(in srgb, var(--accent) 15%, transparent); }
+@media (pointer: coarse) { #note h2 .sec-edit { opacity: 1; } }
+@media (max-width: 700px), (pointer: coarse) {
+  #note h2 .sec-edit { min-width: 44px; min-height: 44px; margin-left: 4px; }
+  .sec-text { font-size: 16px; }
+  /* the toolbar and the picker above the keyboard: the page shrinks to the room it leaves (interactive-widget) */
+  .sec-tools { position: fixed; left: 0; right: 0; bottom: 0; z-index: 30; flex-wrap: nowrap; overflow-x: auto; gap: 6px;
+    padding: 6px 8px calc(6px + env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--line); }
+  .sec-tools button, .sec-bar button { min-width: 44px; min-height: 44px; font-size: 16px; flex: none; }
+  .link-pick { position: fixed; left: 8px; right: 8px; bottom: calc(64px + env(safe-area-inset-bottom)); z-index: 31; max-height: 40vh; }
+  .lp-item { min-height: 44px; line-height: 44px; font-size: 16px; }
+  #drawer:has(.sec-editor) { padding-bottom: 80px; }
+}

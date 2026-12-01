@@ -549,6 +549,8 @@
     const how = takeHow()
     // Alt: on the other side of the drawer, the note in front left as it is
     if (how === 'side' && drawerShown() && T.current(tabs)) { setTabs(T.open(tabs, id, 'side')); return }
+    // a section being edited stays, the note's text not drawn again under it (showNote waits); another note: it is left, its text saved
+    if (secEdit && secEdit.id !== id) closeSection()
     // the note being edited stays as it is; another one only once its changes are saved or dropped
     if (editing && (editing.id === id || !leaveEditor())) return
     if (artifactShown) leaveArtifact()
@@ -691,7 +693,8 @@
   const editKey = () => TOKEN || store.get('key', '')
 
   function showEditButton() {
-    editBtn.hidden = Boolean(EMBED) || editing != null || !shown || shown.id !== selected
+    // a note with its sections in the page is edited in place; the whole-note editor is for one without
+    editBtn.hidden = Boolean(EMBED) || editing != null || !shown || shown.id !== selected || sectioned
     if (editBtn.hidden) noKey.hidden = true
     hlBtn.hidden = editBtn.hidden
     hlHint.hidden = !highlighting || hlBtn.hidden
@@ -790,8 +793,9 @@
     notify.timer = setTimeout(() => { box.hidden = true }, 7000)
   }
 
-  /** Closes the editor, asking first when it holds changes; false when the user keeps them. */
+  /** Closes the editor, asking first when it holds changes; false when the user keeps them. A section edited in place is left, its text saved. */
   function leaveEditor() {
+    if (secEdit) { closeSection(); return true }
     if (!editing) return true
     if (isDirty() && !armed(`drop ${editing.id}`)) {
       notify(`Unsaved changes to ${editing.id}: do it again within a few seconds to drop them, or save first.`)
@@ -852,10 +856,390 @@
   })
   document.addEventListener('keydown', ev => {
     if (editing && (ev.ctrlKey || ev.metaKey) && !ev.altKey && ev.key.toLowerCase() === 's') { ev.preventDefault(); save() }
+    else if (secEdit && (ev.ctrlKey || ev.metaKey) && !ev.altKey && ev.key.toLowerCase() === 's') { ev.preventDefault(); sendSection(secEdit) }
   })
   window.addEventListener('beforeunload', ev => {
-    if (isDirty()) { ev.preventDefault(); ev.returnValue = '' }
+    if (isDirty() || secDirty()) { ev.preventDefault(); ev.returnValue = '' }
   })
+
+  // ---------------------------------------------------------------- editing a section in place (docs/adr/0011)
+
+  // A note is edited one `##` section at a time, where it is read: a double-click on a section (on
+  // a touch screen, its ✎) opens its markdown there, in a box that saves itself a moment after
+  // typing stops, with the note's version (web/sections.js puts the section back into the text);
+  // leaving it (Esc, a click elsewhere) draws the note again. The head and "Children in the tree"
+  // are the tree's, and are not edited here. A write by Claude meanwhile: when it left this
+  // section as it was, the section goes into the newer text; when it changed it too, the box says
+  // so and the user picks. The whole-note editor (✎ in the head) is left for a note whose sections
+  // the page cannot find.
+  const SEC = window.RftSections
+  const FIXED_SECTIONS = ['Children in the tree']
+  // the sections that hold a note's claim, as SUBSTANCE in hooks/lib/verify.ts: a change there sends a verified note to review
+  const CLAIM = { experiment: ['Result'], theory: ['Statement', 'Explanation'], reference: ['Source', 'Key results'], direction: ['Idea'] }
+  const SAVE_AFTER_MS = 800
+  let sectioned = false // the note shown has its sections in the page (else the whole-note editor)
+  // the section being edited: { id, title, nth, server: { body, version } (the note as last known on
+  // the server), range: { start, end } (the section in it), base (its text there), saved (the text
+  // last written), box, el, msg, timer, saving, again, conflict }
+  let secEdit = null
+  const secDrafts = new Map() // a section's text that could not be saved, by `${id} ${title} ${nth}`, put back when it is opened again
+  const trimEnd = t => t.replace(/\s+$/, '')
+  const secDirty = () => Boolean(secEdit && (trimEnd(secEdit.box.value) !== secEdit.saved || secEdit.conflict))
+
+  /** The note's `##` sections in the page: each heading and what follows it in a <section>, with its ✎. False when they do not match the text's. */
+  function wrapSections() {
+    if (!SEC || !shown) return false
+    const parts = SEC.split(shown.body)
+    const heads = [...article.children].filter(el => el.tagName === 'H2')
+    if (!parts.sections.length || heads.length !== parts.sections.length) return false
+    heads.forEach((h, i) => {
+      const sec = parts.sections[i]
+      const box = document.createElement('section')
+      box.className = 'sec'
+      box.dataset.sec = String(i)
+      h.before(box)
+      for (let el = h; el && (el === h || el.tagName !== 'H2') && !el.classList.contains('fn-orphans');) {
+        const next = el.nextElementSibling
+        box.append(el)
+        el = next
+      }
+      if (FIXED_SECTIONS.includes(sec.title)) { box.classList.add('fixed'); return }
+      if (EMBED) return
+      const pen = document.createElement('button')
+      pen.type = 'button'
+      pen.className = 'sec-edit icon-btn'
+      pen.setAttribute('aria-label', `Edit ${sec.title}`)
+      pen.title = 'Edit this section where it is (or double-click it)'
+      pen.innerHTML = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4.5L15.5 5a2.1 2.1 0 0 1 3 0l.5.5a2.1 2.1 0 0 1 0 3L8.5 19z"/></svg>'
+      h.append(pen)
+      if (!SEC.textOf(shown.body, sec).includes('\n')) {
+        const p = document.createElement('p')
+        p.className = 'sec-empty'
+        p.textContent = touchScreen.matches ? '(empty: tap ✎ to write)' : '(empty: double-click to write)'
+        box.append(p)
+      }
+    })
+    return true
+  }
+
+  function setSecMsg(e, text, isError = false, isConflict = false) {
+    e.msg.textContent = text
+    e.msg.classList.toggle('error', isError)
+    for (const b of e.el.querySelectorAll('.sec-conflict')) b.hidden = !isConflict
+  }
+
+  /** The box as tall as its text, so the note reads on around it. */
+  const fitBox = box => { box.style.height = 'auto'; box.style.height = `${box.scrollHeight + 2}px` }
+
+  /** Opens section `i` of the note shown (as the page numbers them) where it is. */
+  function openSectionAt(i) {
+    if (!shown) return
+    const sec = SEC.split(shown.body).sections[i]
+    if (sec) openSection(sec.title, SEC.nthOf(shown.body, sec))
+  }
+
+  /** Opens the `nth` section titled `title` of the note shown, in place; a verified note's claim asks once first. */
+  function openSection(title, nth) {
+    if (EMBED || !shown || !sectioned || FIXED_SECTIONS.includes(title)) return
+    if (!editKey()) { noKey.hidden = false; return }
+    if (secEdit) { if (secEdit.id === shown.id && secEdit.title === title && secEdit.nth === nth) return; closeSection() }
+    const id = shown.id, n = byId.get(id)
+    if (n && n.status === 'verified' && (CLAIM[n.type] || []).includes(title) && !armed(`claim ${id} ${title}`)) {
+      notify(`${id} is verified: a change to its ${title} sends it to review. Double-click it again (or tap ✎ again) to edit it.`)
+      return
+    }
+    const sec = SEC.find(shown.body, title, nth)
+    const el = sec && article.querySelector(`section.sec[data-sec="${SEC.split(shown.body).sections.findIndex(x => x.start === sec.start)}"]`)
+    if (!el) return
+    setHighlighting(false)
+    hideSelBar()
+    closeComposer()
+    fnPop.hidden = true
+    const text = SEC.textOf(shown.body, sec)
+    const key = `${id} ${title} ${nth}`
+    const draft = secDrafts.get(key)
+    secDrafts.delete(key)
+    const wrap = document.createElement('div')
+    wrap.className = 'sec-editor'
+    const tools = document.createElement('div')
+    tools.className = 'sec-tools'
+    tools.setAttribute('role', 'toolbar')
+    tools.setAttribute('aria-label', 'Markdown')
+    for (const t of TOOLS) {
+      const b = document.createElement('button')
+      b.type = 'button'
+      b.dataset.tool = t.act
+      b.title = t.title
+      b.setAttribute('aria-label', t.title)
+      b.innerHTML = t.label
+      tools.append(b)
+    }
+    const box = document.createElement('textarea')
+    box.className = 'sec-text'
+    box.spellcheck = true
+    box.setAttribute('aria-label', `The section ${title}, in markdown`)
+    box.value = draft ?? text
+    const bar = document.createElement('div')
+    bar.className = 'sec-bar'
+    const msg = document.createElement('span')
+    msg.className = 'sec-msg muted'
+    msg.setAttribute('role', 'status')
+    const theirs = document.createElement('button')
+    theirs.type = 'button'
+    theirs.className = 'sec-conflict'
+    theirs.dataset.act = 'theirs'
+    theirs.textContent = 'See its version'
+    theirs.title = 'Drop your text for this section and show the note as it is now'
+    const mine = document.createElement('button')
+    mine.type = 'button'
+    mine.className = 'sec-conflict primary'
+    mine.dataset.act = 'mine'
+    mine.textContent = 'Keep mine'
+    mine.title = "Write your text over this section's newer one; the rest of the note stays as it is now"
+    bar.append(msg, theirs, mine)
+    wrap.append(tools, box, bar)
+    el.replaceChildren(wrap)
+    el.classList.add('editing')
+    secEdit = { id, title, nth, server: { body: shown.body, version: shown.version }, range: { start: sec.start, end: sec.end }, base: text, saved: text, box, el, msg, timer: 0, saving: false, again: false, conflict: null }
+    setSecMsg(secEdit, draft != null ? 'Your text that was not saved, put back.' : touchScreen.matches ? 'Saved as you type. Tap outside to finish.' : 'Saved as you type. Esc or a click outside to finish.', draft != null)
+    fitBox(box)
+    box.focus()
+    box.setSelectionRange(box.value.length, box.value.length)
+    if (draft != null) schedule(secEdit)
+    showEditButton()
+    layoutSidenotes()
+  }
+
+  const schedule = e => { clearTimeout(e.timer); e.timer = setTimeout(() => sendSection(e), SAVE_AFTER_MS) }
+
+  /** The section's text written into the note, with the version last known; see secEdit. */
+  async function sendSection(e) {
+    if (e.conflict) return
+    if (e.saving) { e.again = true; return }
+    clearTimeout(e.timer)
+    const text = trimEnd(e.box.value)
+    if (text === e.saved) return
+    e.saving = true
+    if (e === secEdit) setSecMsg(e, 'Saving…')
+    const r = SEC.replace(e.server.body, e.range, text)
+    let failed = ''
+    try {
+      const res = await fetch(`api/note?id=${encodeURIComponent(e.id)}`, {
+        method: 'PUT',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', 'X-RFT-Token': editKey() },
+        body: JSON.stringify({ body: r.body, version: e.server.version }),
+      })
+      const reply = await res.json().catch(() => ({}))
+      if (res.ok) {
+        e.server = { body: r.body, version: reply.version }
+        e.range = { start: r.start, end: r.end }
+        e.saved = text
+        e.base = text
+        if (shown && shown.id === e.id) shown = { ...shown, body: r.body, version: reply.version }
+        if (e === secEdit) setSecMsg(e, 'Saved')
+      } else if (res.status === 409 && typeof reply.body === 'string') {
+        // the note changed meanwhile: this section found again in it, by its heading as the server had it
+        const was = SEC.split(e.server.body).sections.find(x => x.start === e.range.start)
+        const found = was ? SEC.find(reply.body, was.title, SEC.nthOf(e.server.body, was)) : null
+        if (found && SEC.textOf(reply.body, found) === e.base) {
+          e.server = { body: reply.body, version: reply.version }
+          e.range = { start: found.start, end: found.end }
+          e.again = true
+        } else {
+          e.conflict = { body: reply.body, version: reply.version, found }
+          failed = 'Not saved: this section changed since you opened it (Claude or another editor).'
+        }
+      } else failed = `Not saved: ${reply.error || `the server answered ${res.status}`}.`
+    } catch (err) {
+      failed = 'Not saved: the server is not answering.'
+    } finally {
+      e.saving = false
+    }
+    if (e.again && !e.conflict) { e.again = false; return sendSection(e) }
+    if (!failed) {
+      // left meanwhile: the note is drawn from the text as saved
+      if (e !== secEdit && shown && shown.id === e.id && !secEdit) showNote()
+      return
+    }
+    if (e === secEdit) { setSecMsg(e, failed, true, Boolean(e.conflict)); return }
+    // left before it was saved: opened again with the text, when the note is still the one shown; else kept for later
+    secDrafts.set(`${e.id} ${e.title} ${e.nth}`, trimEnd(e.box.value))
+    if (shown && shown.id === e.id && !secEdit) {
+      if (e.conflict) shown = { ...shown, body: e.server.body }
+      showNote()
+      openSection(e.title, e.nth)
+      if (secEdit && e.conflict) { secEdit.conflict = e.conflict; setSecMsg(secEdit, failed, true, true) }
+    } else notify(`${failed.replace(/\.$/, '')} (${e.id}, ${e.title}). Your text is kept: open the section again to see it.`)
+  }
+
+  /** Leaves the section being edited: drawn again at once with its text, which is saved now if typing had not stopped. */
+  function closeSection() {
+    const e = secEdit
+    if (!e) return
+    secEdit = null
+    clearTimeout(e.timer)
+    closePicker()
+    const text = trimEnd(e.box.value)
+    if (e.conflict) secDrafts.set(`${e.id} ${e.title} ${e.nth}`, text)
+    else if (text !== e.saved) {
+      if (shown && shown.id === e.id) shown = { ...shown, body: SEC.replace(e.server.body, e.range, text).body }
+      sendSection(e)
+    }
+    showNote()
+    showEditButton()
+  }
+
+  /** The conflict's two ways out: the note as it is now, or this section's text over its newer one. */
+  function settleConflict(act) {
+    const e = secEdit
+    if (!e || !e.conflict) return
+    const c = e.conflict
+    if (act === 'theirs') {
+      secEdit = null
+      closePicker()
+      shown = { ...shown, body: c.body, version: c.version }
+      showNote()
+      showEditButton()
+      return
+    }
+    let range = c.found
+    if (!range) {
+      // the section is gone from the newer text: put back before the tree's own list, else at the end
+      const kids = SEC.find(c.body, 'Children in the tree')
+      const at = kids ? kids.start : c.body.length
+      range = { start: at, end: at }
+    }
+    e.server = { body: c.body, version: c.version }
+    e.range = { start: range.start, end: range.end }
+    e.base = range.end > range.start ? SEC.textOf(c.body, range) : ''
+    e.saved = null
+    e.conflict = null
+    setSecMsg(e, '')
+    e.box.focus()
+    sendSection(e)
+  }
+
+  // the toolbar: each tool changes the text around the selection, kept in the box's undo
+  const PEN = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15.4 4.4l4.2 4.2-7.5 7.5-4.2-4.2z"/><path d="M7.9 11.9l-1.9 3.6 2.5 2.5 3.6-1.9"/><path d="M3.5 21.2h11" stroke="#e8c300" stroke-width="3.2"/></svg>'
+  const TOOLS = [
+    { act: 'h', label: 'H', title: 'Heading: ### at the line\'s start', run: (t, a, b) => SEC.linePrefix(t, a, b, '### ') },
+    { act: 'b', label: '<b>B</b>', title: 'Bold: ** around the selection', run: (t, a, b) => SEC.wrap(t, a, b, '**') },
+    { act: 'list', label: '•', title: 'List: - at each line\'s start', run: (t, a, b) => SEC.linePrefix(t, a, b, '- ') },
+    { act: 'quote', label: '❝', title: 'Quote: > at each line\'s start', run: (t, a, b) => SEC.linePrefix(t, a, b, '> ') },
+    { act: 'link', label: '[[', title: 'Link to a note: type its id or title, pick it', run: null },
+    { act: 'hl', label: PEN, title: 'Highlight: == around the selection', run: (t, a, b) => SEC.wrap(t, a, b, '==') },
+  ]
+
+  /** `box`'s text made `next`, as typing would: one undo step, the selection `start`–`end` after it. */
+  function setBox(box, next, start, end) {
+    const old = box.value
+    let a = 0
+    while (a < old.length && a < next.length && old[a] === next[a]) a++
+    let z = 0
+    while (z < old.length - a && z < next.length - a && old[old.length - 1 - z] === next[next.length - 1 - z]) z++
+    box.focus()
+    box.setSelectionRange(a, old.length - z)
+    const ok = document.execCommand && document.execCommand('insertText', false, next.slice(a, next.length - z))
+    if (!ok || box.value !== next) box.value = next
+    box.setSelectionRange(start, end)
+    box.dispatchEvent(new Event('input', { bubbles: true }))
+  }
+
+  article.addEventListener('mousedown', ev => { if (ev.target.closest('.sec-tools button, .link-pick')) ev.preventDefault() })
+  article.addEventListener('click', ev => {
+    const pen = ev.target.closest('.sec-edit')
+    if (pen) { ev.preventDefault(); openSectionAt(Number(pen.closest('section.sec').dataset.sec)); return }
+    const e = secEdit
+    if (!e || !e.el.contains(ev.target)) return
+    const c = ev.target.closest('.sec-conflict')
+    if (c) { settleConflict(c.dataset.act); return }
+    const item = ev.target.closest('.lp-item')
+    if (item) { choosePick(Number(item.dataset.i)); return }
+    const tool = ev.target.closest('.sec-tools button')
+    if (!tool) return
+    const t = TOOLS.find(x => x.act === tool.dataset.tool)
+    const box = e.box
+    if (!t.run) { setBox(box, box.value.slice(0, box.selectionStart) + '[[' + box.value.slice(box.selectionEnd), box.selectionStart + 2, box.selectionStart + 2); return }
+    const r = t.run(box.value, box.selectionStart, box.selectionEnd)
+    setBox(box, r.text, r.start, r.end)
+  })
+  article.addEventListener('dblclick', ev => {
+    if (EMBED || highlighting || !sectioned || ev.target.closest('.sec-editor, a, button, input, textarea, select, .side-t')) return
+    const box = ev.target.closest('section.sec')
+    if (!box || box.classList.contains('fixed')) return
+    const sel = window.getSelection()
+    if (sel) sel.removeAllRanges()
+    hideSelBar()
+    openSectionAt(Number(box.dataset.sec))
+  })
+  article.addEventListener('input', ev => {
+    const e = secEdit
+    if (!e || ev.target !== e.box) return
+    fitBox(e.box)
+    updatePicker(e)
+    if (!e.conflict) { setSecMsg(e, ''); schedule(e) }
+  })
+  article.addEventListener('keydown', ev => {
+    const e = secEdit
+    if (!e || !e.el.contains(ev.target)) return
+    if (picker && ev.target === e.box) {
+      if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') { ev.preventDefault(); picker.at = (picker.at + (ev.key === 'ArrowDown' ? 1 : picker.items.length - 1)) % picker.items.length; drawPicker(); return }
+      if (ev.key === 'Enter' || ev.key === 'Tab') { ev.preventDefault(); choosePick(picker.at); return }
+      if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); closePicker(); return }
+    }
+    if (ev.key === 'Escape') { ev.preventDefault(); closeSection() }
+  })
+  article.addEventListener('keyup', ev => { if (secEdit && ev.target === secEdit.box && /^Arrow|^Home|^End/.test(ev.key)) updatePicker(secEdit) })
+  // a press outside the section being edited leaves it
+  document.addEventListener('pointerdown', ev => {
+    if (secEdit && !secEdit.el.contains(ev.target) && !(ev.target.closest && ev.target.closest('#notice'))) closeSection()
+  }, true)
+
+  // the `[[` picker: the notes a `[[` being typed may name, by id or title; Enter, Tab or a click puts the link in
+  let picker = null // { el, from, items, at }
+  function updatePicker(e) {
+    const q = e.box.selectionStart === e.box.selectionEnd ? SEC.linkQuery(e.box.value, e.box.selectionStart) : null
+    // any note but the one being edited
+    const items = q && tree ? SEC.matches(tree.nodes.filter(n => n.id !== e.id), q.query, 8) : []
+    if (!items.length) { closePicker(); return }
+    if (!picker) {
+      const el = document.createElement('div')
+      el.className = 'link-pick'
+      el.setAttribute('role', 'listbox')
+      el.setAttribute('aria-label', 'Notes to link')
+      e.box.after(el)
+      picker = { el, from: 0, items: [], at: 0 }
+    }
+    picker.from = q.from
+    picker.items = items
+    picker.at = Math.min(picker.at, items.length - 1)
+    drawPicker()
+  }
+  function drawPicker() {
+    picker.el.replaceChildren(...picker.items.map((n, i) => {
+      const d = document.createElement('div')
+      d.className = `lp-item${i === picker.at ? ' on' : ''}`
+      d.setAttribute('role', 'option')
+      d.setAttribute('aria-selected', String(i === picker.at))
+      d.dataset.i = String(i)
+      d.textContent = `${n.id} ${n.title}`
+      return d
+    }))
+  }
+  function closePicker() {
+    if (picker) picker.el.remove()
+    picker = null
+  }
+  function choosePick(i) {
+    const e = secEdit
+    if (!e || !picker || !picker.items[i]) return
+    const n = picker.items[i], box = e.box, caret = box.selectionStart
+    const link = `[[${n.name}]]`
+    const from = picker.from
+    closePicker()
+    setBox(box, box.value.slice(0, from) + link + box.value.slice(caret), from + link.length, from + link.length)
+  }
 
   // ---------------------------------------------------------------- adding a note under the one shown
 
@@ -911,7 +1295,9 @@
       reveal(reply.id)
       centreOn(reply.id)
       await select(reply.id)
-      openEditor(shown)
+      const first = sectioned && SEC.split(shown.body).sections.find(x => !FIXED_SECTIONS.includes(x.title))
+      if (first) openSection(first.title, 0)
+      else openEditor(shown)
     } catch (e) {
       setAddMsg('Not added: the server is not answering.', true)
     } finally {
@@ -4322,6 +4708,7 @@
 
   /** The note in the drawer, drawn: its text, its open threads marked, its footnotes in the margin, its threads below. */
   function showNote() {
+    if (secEdit) { if (shown && secEdit.id === shown.id) return; closeSection() }
     const top = shownFor === (shown && shown.id) ? drawer.scrollTop : 0
     const typing = shownFor === (shown && shown.id) ? marginFocus() : null
     hideSelBar()
@@ -4333,6 +4720,8 @@
       return
     }
     article.innerHTML = markdown(shown.body, shown.id)
+    sectioned = wrapSections()
+    editBtn.hidden = editBtn.hidden || sectioned
     markThreads()
     const layer = document.createElement('div')
     layer.className = 'sidenotes'
@@ -4654,7 +5043,7 @@
   }
 
   function onSelectionEnd() {
-    if (EMBED || editing || composing || drawer.hidden) return
+    if (EMBED || editing || secEdit || composing || drawer.hidden) return
     const a = selectionAnchor()
     if (!a) { hideSelBar(); return }
     if (highlighting) {
@@ -4720,6 +5109,7 @@
   const pageRuns = () => [...article.querySelectorAll('.src')].map(span => ({ s: +span.dataset.s, e: +span.dataset.e, kind: runKind(span) }))
 
   function setHighlighting(on) {
+    if (on && secEdit) closeSection()
     highlighting = on
     hlBtn.setAttribute('aria-pressed', String(on))
     drawer.classList.toggle('highlighting', on)
@@ -5057,7 +5447,7 @@
     else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); ev.target.blur() }
   })
   article.addEventListener('click', ev => {
-    if (ev.target.closest('a[data-go]')) return
+    if (ev.target.closest('a[data-go], .sec-editor, .sec-edit')) return
     // a card's buttons in the margin act on its thread; a click in its reply box only types there
     const sb = ev.target.closest('.side-t button[data-act]')
     if (sb) {
