@@ -83,6 +83,38 @@
     set(k, v) { try { localStorage.setItem(keyOf(k), JSON.stringify(v)) } catch (e) { /* private window */ } },
   }
 
+  // ---------------------------------------------------------------- the drawer's tabs (web/tabs.js)
+
+  const T = window.RftTabs
+  // a note window, opened from a note (?window): the drawer alone; its tabs are its own, kept for
+  // this browser window only, so two such windows and the page do not write over each other's
+  const NOTE_WINDOW = new URLSearchParams(location.search).has('window')
+  document.body.classList.toggle('note-window', NOTE_WINDOW)
+  const tabStore = NOTE_WINDOW
+    ? {
+        get(k, d) { try { const v = sessionStorage.getItem(keyOf(k)); return v == null ? d : JSON.parse(v) } catch (e) { return d } },
+        set(k, v) { try { sessionStorage.setItem(keyOf(k), JSON.stringify(v)) } catch (e) { /* private window */ } },
+      }
+    : store
+  let tabs = T.empty()
+  // how the click being handled opens what it names (T.howOf): read before the click's own handler
+  // runs, so that select() takes it, and gone once that handler is done
+  let pendingHow = null
+  document.addEventListener('click', ev => {
+    pendingHow = T.howOf(ev)
+    setTimeout(() => { pendingHow = null }, 0)
+  }, true)
+  const takeHow = () => { const h = pendingHow || 'here'; pendingHow = null; return h }
+  const drawerShown = () => !document.getElementById('drawer').hidden
+  // the middle button on what opens a note: a click with Ctrl, a new tab (and no autoscroll)
+  const OPENERS = '#nodes g.node, a[data-go], .kb-card'
+  document.addEventListener('mousedown', ev => { if (ev.button === 1 && ev.target.closest && ev.target.closest(OPENERS)) ev.preventDefault() })
+  document.addEventListener('auxclick', ev => {
+    if (ev.button !== 1 || !ev.target.closest || !ev.target.closest(OPENERS)) return
+    ev.preventDefault()
+    ev.target.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, ctrlKey: true, clientX: ev.clientX, clientY: ev.clientY }))
+  })
+
   // ---------------------------------------------------------------- canvas
 
   const svg = d3.select('#canvas')
@@ -514,9 +546,13 @@
   }
 
   async function select(id) {
+    const how = takeHow()
+    // Alt: on the other side of the drawer, the note in front left as it is
+    if (how === 'side' && drawerShown() && T.current(tabs)) { setTabs(T.open(tabs, id, 'side')); return }
     // the note being edited stays as it is; another one only once its changes are saved or dropped
     if (editing && (editing.id === id || !leaveEditor())) return
     if (artifactShown) leaveArtifact()
+    setTabs(T.open(tabs, id, how))
     if (id !== selected) { closeAdder(); closeMover(); closeRetyper() }
     selected = id
     showEditButton()
@@ -526,6 +562,7 @@
     if (n.parent) lastChild.set(n.parent, id)
     const drawer = document.getElementById('drawer')
     drawer.hidden = false
+    renderSide() // the other side shows with the drawer
     document.dispatchEvent(new CustomEvent('rft:note', { detail: id })) // web/phone.js: Back comes back to it
     renderConceptPath(document.getElementById('drawer-concept'), n.concept, "Open this concept's artifact", openArtifact)
     renderOrigin(n)
@@ -582,7 +619,7 @@
   document.addEventListener('rft:go', ev => { if (tree && byId.has(ev.detail)) go(ev.detail) })
 
   function go(id) {
-    if (editing && editing.id !== id && !leaveEditor()) return
+    if (pendingHow !== 'side' && editing && editing.id !== id && !leaveEditor()) return
     if (view === 'kanban') { select(id); showCard(id); return }
     if (view === 'calendar') { select(id); showRow(id); return }
     reveal(id)
@@ -1161,6 +1198,299 @@
 
   if (window.RftAgents && window.RftAgents.onChange) window.RftAgents.onChange(() => { const now = selected && byId.get(selected); if (now && !settingStatus) renderDrawerMeta(now) })
 
+  // ---------------------------------------------------------------- tabs, the other side, the note window
+
+  // What is open in the drawer is web/tabs.js's state: the side in front has the drawer and its
+  // tools; the other side of a split shows its note to read, its links opening there, and a click
+  // on it brings it to the front. A note window (?window) is the drawer alone.
+  const tabsBox = document.getElementById('drawer-tabs')
+  const sideEl = document.getElementById('side')
+  const sideTabs = document.getElementById('side-tabs')
+  const sideNote = document.getElementById('side-note')
+  const openedBtn = document.getElementById('drawer-opened')
+  const tabList = document.getElementById('tab-list')
+  const tabItems = document.getElementById('tab-list-items')
+  const fullBtn = document.getElementById('drawer-full')
+  const windowBtn = document.getElementById('drawer-window')
+  let sideShown = null // what the other side draws: { name, body }
+  let dragTab = null // the tab being dragged: { side, i }
+
+  /** The tabs as they are now, kept, and drawn; the other side too unless `side` is false. */
+  function setTabs(next, side = true) {
+    tabs = next
+    tabStore.set('tabs', tabs)
+    renderTabs()
+    if (side) renderSide()
+  }
+
+  /** What a tab says: its label, its tooltip, and whether what it names is gone from the tree. */
+  function tabName(name) {
+    if (name.startsWith('concept:')) {
+      const c = tree && concepts.get(name.slice(8))
+      return { label: c ? c.name : name.slice(8), title: c ? `The concept ${c.name}: its artifact` : `${name.slice(8)}: no longer a concept of the tree`, gone: !c }
+    }
+    const n = byId.get(name)
+    return { label: n ? `${n.id} ${n.title}` : name, title: n ? n.name : `${name}: no longer in the tree`, gone: !n }
+  }
+
+  function drawStrip(box, side) {
+    const x = tabs.sides[side]
+    box.replaceChildren(...x.tabs.map((name, i) => {
+      const t = tabName(name)
+      const el = document.createElement('div')
+      el.className = `tab${i === x.at ? ' on' : ''}${t.gone ? ' gone' : ''}`
+      el.setAttribute('role', 'tab')
+      el.setAttribute('aria-selected', String(i === x.at))
+      el.dataset.side = String(side)
+      el.dataset.i = String(i)
+      el.draggable = true
+      el.title = `${t.title}\nDrag it to the other side, or Alt+click; a middle click closes it`
+      const label = document.createElement('span')
+      label.className = 'tab-label'
+      label.textContent = t.label
+      const close = document.createElement('button')
+      close.type = 'button'
+      close.className = 'tab-close'
+      close.textContent = '×'
+      close.setAttribute('aria-label', `Close ${t.label}`)
+      close.title = 'Close this tab'
+      el.append(label, close)
+      return el
+    }))
+  }
+
+  /** The tab strips (the front side's in the drawer, the other's on its side) and the phone's count of what is open. */
+  function renderTabs() {
+    const front = tabs.sides[tabs.focus]
+    drawStrip(tabsBox, tabs.focus)
+    tabsBox.hidden = !(front.tabs.length > 1 || tabs.sides.length > 1)
+    const o = T.other(tabs)
+    if (o != null) drawStrip(sideTabs, o)
+    const n = T.all(tabs).length
+    openedBtn.hidden = n < 2
+    openedBtn.setAttribute('aria-label', `Open notes (${n})`)
+    openedBtn.querySelector('.count').textContent = String(n)
+    if (!tabList.hidden) renderTabList()
+  }
+
+  /** A note's text drawn to read, on the other side: the drawer's own rendering, its footnotes at its end. */
+  function readHtml(body, id) {
+    const was = mdNote
+    mdNote = id
+    let r
+    try { r = md.render(body) } finally { mdNote = was }
+    return r.html + (r.notes.length ? `<ol class="side-fns">${r.notes.map(f => `<li>${f.html}</li>`).join('')}</ol>` : '')
+  }
+
+  /** The other side of a split drawer: shown with the drawer, its note read again and drawn when it changed. */
+  async function renderSide() {
+    const o = T.other(tabs)
+    const on = o != null && tabs.open && !drawer.hidden
+    sideEl.hidden = !on
+    mainEl.classList.toggle('split', on)
+    mainEl.classList.toggle('focus-left', on && tabs.focus === 0)
+    if (!on) { sideShown = null; return }
+    const name = T.current(tabs, o)
+    const placeholder = text => {
+      sideNote.innerHTML = `<p class="missing">${escH(text)}</p>`
+      sideShown = { name, body: null }
+    }
+    if (name.startsWith('concept:')) { placeholder(`${tabName(name).label}: its artifact shows in front. Click here to bring it there.`); return }
+    if (!byId.has(name)) { placeholder(`${name} is no longer in the tree: close its tab.`); return }
+    let body = null
+    try {
+      if (EMBED) body = EMBED.bodies ? EMBED.bodies[name] ?? null : null
+      else {
+        const res = await fetch(`api/note?id=${encodeURIComponent(name)}`, { cache: 'no-store' })
+        if (res.ok) body = (await res.json()).body
+      }
+    } catch (e) { body = null }
+    // moved on meanwhile: the later call draws
+    if (T.other(tabs) !== o || T.current(tabs, o) !== name || sideEl.hidden) return
+    if (sideShown && sideShown.name === name && sideShown.body === body) return
+    const top = sideShown && sideShown.name === name ? sideEl.scrollTop : 0
+    sideNote.innerHTML = body == null ? '<p class="missing">The note could not be read.</p>' : readHtml(body, name)
+    sideShown = { name, body }
+    sideEl.scrollTop = top
+  }
+
+  /** Shows in front what the front tab names: a note (found in the tree too), a concept's artifact, or nothing (the drawer shuts). */
+  function display(name) {
+    pendingHow = null
+    if (!name) { closeDrawer(); return }
+    if (name.startsWith('concept:')) { openArtifact(name.slice(8)); return }
+    if (byId.has(name)) go(name)
+    else renderTabs()
+  }
+
+  /** Tab `i` of side `side` in front. A tab whose note is gone says so and stays where it is. */
+  function showTab(side, i) {
+    const next = T.activate(tabs, side, i)
+    const name = T.current(next)
+    if (name && tabName(name).gone) { notify(`${tabName(name).title}: close its tab.`); return }
+    if (editing && editing.id !== name && !leaveEditor()) return
+    tabs = next
+    tabStore.set('tabs', tabs)
+    display(name)
+    setTabs(tabs)
+  }
+
+  function closeTab(side, i) {
+    const before = T.current(tabs)
+    if (side === tabs.focus && i === tabs.sides[side].at && editing && !leaveEditor()) return
+    const next = T.close(tabs, side, i)
+    if (!next.open) {
+      if (NOTE_WINDOW) { tabs = next; tabStore.set('tabs', tabs); window.close() }
+      if (closeDrawer()) setTabs(next)
+      return
+    }
+    setTabs(next)
+    if (T.current(next) !== before) display(T.current(next))
+  }
+
+  /** Tab `i` of side `side` to the other side (a new side, on the left, when there is none). */
+  function moveTab(side, i) {
+    const before = T.current(tabs)
+    const next = T.move(tabs, side, i)
+    if (T.current(next) !== before && editing && !leaveEditor()) return
+    setTabs(next)
+    if (T.current(next) !== before) display(T.current(next))
+  }
+
+  /** The tabs that name a note whose id changed (a type change made elsewhere) follow it: the one note that came with its title. */
+  function followTabs(was) {
+    const has = name => (name.startsWith('concept:') ? concepts.has(name.slice(8)) : byId.has(name))
+    const successor = name => {
+      const title = was.get(name)
+      const found = title == null ? [] : tree.nodes.filter(n => n.title === title && !was.has(n.id))
+      return found.length === 1 ? found[0].id : null
+    }
+    const before = T.current(tabs)
+    setTabs(T.follow(tabs, has, successor), false)
+    const now = T.current(tabs)
+    if (now !== before && selected === before && byId.has(now)) select(now)
+  }
+
+  for (const box of [tabsBox, sideTabs]) {
+    box.addEventListener('click', ev => {
+      const t = ev.target.closest('.tab')
+      if (!t) return
+      const how = takeHow()
+      const side = Number(t.dataset.side), i = Number(t.dataset.i)
+      if (ev.target.closest('.tab-close')) closeTab(side, i)
+      else if (how === 'side') moveTab(side, i)
+      else showTab(side, i)
+    })
+    // the middle button closes a tab, as a browser's does
+    box.addEventListener('mousedown', ev => { if (ev.button === 1 && ev.target.closest('.tab')) ev.preventDefault() })
+    box.addEventListener('auxclick', ev => {
+      const t = ev.button === 1 && ev.target.closest('.tab')
+      if (!t) return
+      ev.preventDefault()
+      closeTab(Number(t.dataset.side), Number(t.dataset.i))
+    })
+    box.addEventListener('dragstart', ev => {
+      const t = ev.target.closest('.tab')
+      if (!t) return
+      dragTab = { side: Number(t.dataset.side), i: Number(t.dataset.i) }
+      ev.dataTransfer.effectAllowed = 'move'
+      ev.dataTransfer.setData('text/plain', tabs.sides[dragTab.side].tabs[dragTab.i] || '')
+      mainEl.classList.add('tab-dragging')
+    })
+  }
+  // a tab dropped anywhere in the page outside its own side goes to the other side
+  const ownSide = side => (side === tabs.focus ? drawer : sideEl)
+  const dropsTab = ev => dragTab && ev.target.closest && ev.target.closest('main') && !ownSide(dragTab.side).contains(ev.target)
+  document.addEventListener('dragover', ev => { if (dropsTab(ev)) { ev.preventDefault(); ev.dataTransfer.dropEffect = 'move' } })
+  document.addEventListener('drop', ev => {
+    if (!dropsTab(ev)) return
+    ev.preventDefault()
+    const d = dragTab
+    dragTab = null
+    moveTab(d.side, d.i)
+  })
+  document.addEventListener('dragend', () => { dragTab = null; mainEl.classList.remove('tab-dragging') })
+
+  // the other side: its links open there (Alt: in front), a click elsewhere in it brings it to the front
+  sideNote.addEventListener('click', ev => {
+    const o = T.other(tabs)
+    if (o == null) return
+    const a = ev.target.closest('a[data-go]')
+    if (a) {
+      ev.preventDefault()
+      const how = takeHow()
+      if (how === 'side') { go(a.dataset.go); return }
+      if (byId.has(a.dataset.go)) setTabs(T.openIn(tabs, o, a.dataset.go, how))
+      return
+    }
+    if (ev.target.closest('a') || String(window.getSelection() || '')) return
+    takeHow()
+    showTab(o, tabs.sides[o].at)
+  })
+
+  /** The drawer over the whole page, the tree hidden, or back. */
+  function setFull(on) {
+    mainEl.classList.toggle('drawers-full', on)
+    fullBtn.setAttribute('aria-pressed', String(on))
+    fullBtn.querySelector('.grow').classList.toggle('on', !on)
+    fullBtn.querySelector('.shrink').classList.toggle('on', on)
+    fullBtn.title = on ? 'Back beside the tree' : 'The drawer over the whole page, the tree hidden (and back)'
+    if (!NOTE_WINDOW) store.set('drawerFull', on)
+  }
+  fullBtn.hidden = NOTE_WINDOW
+  fullBtn.addEventListener('click', () => setFull(!mainEl.classList.contains('drawers-full')))
+
+  // a note window: the page again, the drawer alone, with what is in front now
+  windowBtn.hidden = Boolean(EMBED)
+  windowBtn.addEventListener('click', () => {
+    const name = T.current(tabs)
+    if (!name) return
+    const q = new URLSearchParams(location.search)
+    for (const k of ['view', 'focus', 'artifact', 'note', 'window']) q.delete(k)
+    q.set(name.startsWith('concept:') ? 'artifact' : 'note', name.startsWith('concept:') ? name.slice(8) : name)
+    q.set('window', '1')
+    window.open(`${location.pathname}?${q}`, '_blank', 'popup,width=760,height=900')
+  })
+
+  // on a phone: the notes open, listed by the drawer's button that counts them
+  function renderTabList() {
+    const rows = []
+    tabs.sides.forEach((x, side) => x.tabs.forEach((name, i) => rows.push({ side, i, name, on: side === tabs.focus && i === x.at })))
+    tabItems.replaceChildren(...rows.map(r => {
+      const t = tabName(r.name)
+      const row = document.createElement('div')
+      row.className = `tab-row${r.on ? ' on' : ''}${t.gone ? ' gone' : ''}`
+      row.dataset.side = String(r.side)
+      row.dataset.i = String(r.i)
+      const go = document.createElement('button')
+      go.type = 'button'
+      go.className = 'tab-go'
+      go.textContent = t.label
+      go.title = t.title
+      const close = document.createElement('button')
+      close.type = 'button'
+      close.className = 'tab-close'
+      close.textContent = '×'
+      close.setAttribute('aria-label', `Close ${t.label}`)
+      row.append(go, close)
+      return row
+    }))
+  }
+  openedBtn.addEventListener('click', () => {
+    tabList.hidden = !tabList.hidden
+    if (!tabList.hidden) renderTabList()
+  })
+  document.getElementById('tab-list-close').addEventListener('click', () => { tabList.hidden = true })
+  tabItems.addEventListener('click', ev => {
+    const row = ev.target.closest('.tab-row')
+    if (!row) return
+    const side = Number(row.dataset.side), i = Number(row.dataset.i)
+    takeHow()
+    if (ev.target.closest('.tab-close')) { closeTab(side, i); if (T.all(tabs).length < 2) tabList.hidden = true; return }
+    tabList.hidden = true
+    showTab(side, i)
+  })
+
   // ---------------------------------------------------------------- changing the type of the note shown
 
   const typeBtn = document.getElementById('drawer-type')
@@ -1215,6 +1545,7 @@
       const reply = await res.json().catch(() => ({}))
       if (!res.ok) { setRetypeMsg(`Not changed: ${reply.error || `the server answered ${res.status}`}.`, true); return }
       closeRetyper()
+      setTabs(T.replace(tabs, id, reply.id))
       // a folded branch stays folded under its new id (a poll meanwhile may have redrawn it unfolded)
       if (wasFolded) { collapsed.delete(id); collapsed.add(reply.id); store.set('collapsed', [...collapsed]) }
       const version = tree.version
@@ -1429,20 +1760,27 @@
     store.set('collapsed', [...collapsed])
     render(true)
   })
-  document.getElementById('drawer-close').addEventListener('click', () => {
-    if (!leaveEditor()) return
+  document.getElementById('drawer-close').addEventListener('click', () => { closeDrawer() })
+
+  /** Shuts the drawer, and the other side with it; the tabs stay, for the next note opened. False when the note being edited is kept. */
+  function closeDrawer() {
+    if (!leaveEditor()) return false
+    if (artifactShown) leaveArtifact()
     setHighlighting(false)
     closeAdder()
     closeRetyper()
     closeComposer()
     hideSelBar()
     fnPop.hidden = true
+    tabList.hidden = true
     document.getElementById('drawer').hidden = true
     hideNotebook()
     selected = null
     gNodes.selectAll('g.node').attr('class', n => nodeClass(n.data))
     markCards()
-  })
+    setTabs({ ...tabs, open: false })
+    return true
+  }
 
   // the drawer's width: its left edge drags (arrow keys once focused), a double-click restores the default
   const mainEl = document.querySelector('main')
@@ -1463,7 +1801,7 @@
     if (ev.button !== 0) return
     ev.preventDefault()
     resizer.setPointerCapture(ev.pointerId)
-    drag = { x: ev.clientX, w: drawer.offsetWidth, moved: false }
+    drag = { x: ev.clientX, w: drawer.offsetWidth, k: mainEl.classList.contains('split') ? 2 : 1, moved: false }
     document.body.classList.add('resizing')
     hideSelBar()
     fnPop.hidden = true
@@ -1471,7 +1809,7 @@
   resizer.addEventListener('pointermove', ev => {
     if (!drag || ev.clientX === drag.x) return
     drag.moved = true
-    setDrawerWidth(drag.w + drag.x - ev.clientX, false)
+    setDrawerWidth(drag.w + (drag.x - ev.clientX) / drag.k, false)
   })
   const endDrag = () => {
     if (!drag) return
@@ -2125,7 +2463,10 @@
 
   async function openArtifact(cid) {
     if (!tree || !concepts.has(cid)) return
+    const how = takeHow()
+    if (how === 'side' && drawerShown() && T.current(tabs)) { setTabs(T.open(tabs, `concept:${cid}`, 'side')); return }
     if (editing && !leaveEditor()) return
+    setTabs(T.open(tabs, `concept:${cid}`, how))
     closeAdder(); closeMover(); closeRetyper(); closeComposer(); hideSelBar(); setHighlighting(false)
     fnPop.hidden = true
     selected = null
@@ -2134,6 +2475,7 @@
     markCards()
     artifactShown = cid
     drawer.hidden = false
+    renderSide()
     document.dispatchEvent(new CustomEvent('rft:note', { detail: null })) // web/phone.js: a concept's artifact, no note
     drawer.classList.add('artifact-mode')
     mainEl.classList.add('artifact-open')
@@ -2155,8 +2497,7 @@
   }
 
   function closeArtifact() {
-    leaveArtifact()
-    drawer.hidden = true
+    closeDrawer()
   }
 
   /** How each note link in the artifact is marked: from the tree as it is now. */
@@ -4859,8 +5200,13 @@
     hasView = true
     requestAnimationFrame(() => initialView())
     setView(view)
+    // the tabs as they were left, opened again as they were; a link's ?note or ?artifact opens in the tab in front
+    tabs = T.normal(tabStore.get('tabs', null))
+    setFull(NOTE_WINDOW || store.get('drawerFull', false) === true)
     if (selected && byId.has(selected)) select(selected)
-    if (pendingArtifact && concepts.has(pendingArtifact)) openArtifact(pendingArtifact)
+    else if (pendingArtifact && concepts.has(pendingArtifact)) openArtifact(pendingArtifact)
+    else if (tabs.open && T.current(tabs)) display(T.current(tabs))
+    else renderTabs()
     pendingArtifact = null
   }
 
@@ -4875,11 +5221,14 @@
       live.className = 'live on'
       live.title = 'Live: follows the vault'
       if (!tree || next.version !== tree.version) {
+        const was = new Map(tree ? tree.nodes.map(n => [n.id, n.title]) : [])
         setTree(next)
         if (!hasView) first()
         else { render(true); if (view === 'concepts') drawConceptTree(); drawKanban(); drawCalendar() }
+        if (hasView) followTabs(was)
         if (selected && byId.has(selected)) select(selected)
         if (artifactShown) renderArtifact()
+        renderSide()
       }
     } catch (e) {
       live.className = 'live off'

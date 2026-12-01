@@ -424,7 +424,19 @@
     <div id="cal-deadlines" class="cal-deadlines" aria-label="The deadlines and the meetings ahead"></div>
     <div id="cal-body" class="cal-body"></div>
   </section>
+  <!-- the other side of a split drawer (web/tabs.js): its tabs and its note, shown to read; a click brings it to the front -->
+  <aside id="side" hidden aria-label="The other side">
+    <div id="side-tabs" class="tabs" role="tablist" aria-label="Open on this side"></div>
+    <article id="side-note" class="side-note"></article>
+  </aside>
   <aside id="drawer" hidden>
+    <!-- the tabs of the side in front: what is open in the drawer (web/tabs.js) -->
+    <div id="drawer-tabs" class="tabs" role="tablist" aria-label="Open in the drawer" hidden></div>
+    <!-- on a phone, the notes open, listed by the drawer's button that counts them -->
+    <div id="tab-list" class="tab-list" role="dialog" aria-label="Open notes" hidden>
+      <div class="tab-list-head"><strong>Open</strong><button id="tab-list-close" type="button" aria-label="Close the list" title="Close">✕</button></div>
+      <div id="tab-list-items"></div>
+    </div>
     <!-- a concept's artifact, when its concept was clicked: in the drawer's place of a note (web/artifacts.js) -->
     <section id="artifact-view" hidden aria-label="The concept's artifact">
       <div class="drawer-head">
@@ -471,6 +483,17 @@
         </button>
         <button id="drawer-notebook" class="icon-btn" hidden aria-pressed="false" aria-label="Notebook" title="The experiment's notebook, beside the note: the code that rebuilds its Result">
           <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M10 8.5v7l5.5-3.5z" fill="currentColor" stroke="none"/></svg>
+        </button>
+        <button id="drawer-opened" class="icon-btn" hidden aria-label="Open notes" title="The notes open in the drawer: switch to one, or close it">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="7" y="7" width="13" height="14" rx="2"/><path d="M4 16V5a2 2 0 0 1 2-2h9"/></svg>
+          <span class="count" aria-hidden="true"></span>
+        </button>
+        <button id="drawer-window" class="icon-btn" hidden aria-label="New window" title="Open this note in a window of its own (the drawer alone, with its tabs), for another screen">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6"/><path d="M20 4l-8 8"/><path d="M18 14v4a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4"/></svg>
+        </button>
+        <button id="drawer-full" class="icon-btn cycle" hidden aria-pressed="false" aria-label="Full width" title="The drawer over the whole page, the tree hidden (and back)">
+          <svg class="ico grow on" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></svg>
+          <svg class="ico shrink" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h5V4M20 9h-5V4M4 15h5v5M20 15h-5v5"/></svg>
         </button>
         <button id="drawer-close" title="Close" aria-label="Close the note">✕</button>
       </span>
@@ -596,6 +619,7 @@
 <script src="vendor/katex.v0.16.22.min.js" data-rft-inline></script>
 <script src="filters.js" data-rft-inline></script>
 <script src="kanban.js" data-rft-inline></script>
+<script src="tabs.js" data-rft-inline></script>
 <script src="schedule.js" data-rft-inline></script>
 <script src="layout.js" data-rft-inline></script>
 <script src="concepts.js" data-rft-inline></script>

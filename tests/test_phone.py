@@ -161,9 +161,15 @@ def page(v):
     return f"document.querySelector('[data-show={v}]').click()"
 
 
-def tap_node(note_id):
+def tap_node(note_id, ctrl=False):
     return ("(() => { const g = [...document.querySelectorAll('#nodes g.node')].find(n => n.__data__ && n.__data__.data.id === %s);"
-            " g.dispatchEvent(new MouseEvent('click', { bubbles: true })); })()" % json.dumps(note_id))
+            " g.dispatchEvent(new MouseEvent('click', { bubbles: true, ctrlKey: %s })); })()" % (json.dumps(note_id), "true" if ctrl else "false"))
+
+
+# the middle of a note's node on the canvas, where a mouse clicks it
+NODE_AT = ("(() => { const g = [...document.querySelectorAll('#nodes g.node')].find(n => n.__data__ && n.__data__.data.id === %s);"
+           " const r = [...g.querySelectorAll('circle, path, polygon')].map(e => e.getBoundingClientRect()).find(r => r.width > 0);"
+           " return [r.left + r.width / 2, r.top + r.height / 2] })()")
 
 
 OPEN_MENU = "(() => { const b = document.getElementById('bar-more-toggle'); if (b) b.click() })()"
@@ -185,6 +191,7 @@ SCREENS = [
     ("menu", [page("tree"), OPEN_MENU]),
     ("note", [page("tree"), tap_node("D00")]),
     ("note-edit", [page("tree"), tap_node("E07"), "document.getElementById('drawer-edit').click()"]),
+    ("notes-open", [page("tree"), tap_node("D00"), tap_node("E07", ctrl=True), "document.getElementById('drawer-opened').click()"]),
     ("filters", [page("tree"), "document.getElementById('filters-toggle').click()"]),
     ("pad", [page("tree"), "document.getElementById('pad-toggle').click()"]),
     ("inbox", [page("tree"), "document.getElementById('inbox-toggle').click()"]),
@@ -498,6 +505,147 @@ class PhoneTest(unittest.TestCase):
         self.assertTrue(self.b.js(f"{pick}.disabled"))
         p.write_text(before.replace("status: running", "status: done", 1), encoding="utf-8")
         self.assertTrue(self.b.wait(f"{pick}.value === 'done' && !{pick}.disabled", 15), self.b.js(f"[{pick}.value, {pick}.disabled]"))
+        self.assertEqual(self.b.errors, [])
+
+    def desk(self, w=1400, h=900):
+        """A wide screen with a mouse."""
+        self.b.call("Emulation.setDeviceMetricsOverride", width=w, height=h, deviceScaleFactor=1, mobile=False)
+        self.b.call("Emulation.setTouchEmulationEnabled", enabled=False)
+
+    def click_at(self, x, y, modifiers=0, button="left"):
+        """A mouse's click (Alt 1, Ctrl 2, ⌘ 4), as the browser gets one."""
+        for kind in ("mousePressed", "mouseReleased"):
+            self.b.call("Input.dispatchMouseEvent", type=kind, x=x, y=y, button=button, clickCount=1, modifiers=modifiers)
+        time.sleep(0.5)
+
+    def drag_canvas(self, dx, dy):
+        """The canvas dragged by the mouse from its top left corner, where no note is."""
+        x0, y0 = self.b.js("(() => { const r = document.querySelector('main').getBoundingClientRect(); return [r.left + 30, r.top + 30] })()")
+        self.b.call("Input.dispatchMouseEvent", type="mousePressed", x=x0, y=y0, button="left", buttons=1, clickCount=1)
+        for k in range(1, 11):
+            self.b.call("Input.dispatchMouseEvent", type="mouseMoved", x=x0 + dx * k / 10, y=y0 + dy * k / 10, button="left", buttons=1)
+        self.b.call("Input.dispatchMouseEvent", type="mouseReleased", x=x0 + dx, y=y0 + dy, button="left", buttons=0, clickCount=1)
+        time.sleep(0.4)
+
+    def click_node(self, note_id, modifiers=0, button="left"):
+        x, y = self.b.js(NODE_AT % json.dumps(note_id))
+        # a note under the drawer: the canvas dragged left until it is beside it
+        left = self.b.js("(() => { const d = document.getElementById('drawer'), s = document.getElementById('side');"
+                         " return Math.min(...[d, s].filter(e => !e.hidden).map(e => e.getBoundingClientRect().left), innerWidth) })()")
+        if x > left - 40:
+            self.drag_canvas(left - 120 - x, 0)
+            x, y = self.b.js(NODE_AT % json.dumps(note_id))
+        hit = self.b.js(f"(() => {{ const e = document.elementFromPoint({x}, {y}); const g = e && e.closest('g.node'); return g ? g.__data__.data.id : (e ? e.tagName + '#' + e.id : null) }})()")
+        self.assertEqual(hit, note_id, f"{note_id} is not under the mouse at {round(x)}, {round(y)}")
+        self.click_at(x, y, modifiers, button)
+
+    def click_el(self, selector, modifiers=0, button="left"):
+        x, y = self.b.js("(() => { const r = document.querySelector(%s).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()" % json.dumps(selector))
+        self.click_at(x, y, modifiers, button)
+
+    TABS = ("[...document.querySelectorAll('#drawer-tabs .tab')].map(t => (t.classList.contains('on') ? '*' : '') + t.querySelector('.tab-label').textContent.split(' ')[0])")
+    SIDE_TABS = ("[...document.querySelectorAll('#side-tabs .tab')].map(t => (t.classList.contains('on') ? '*' : '') + t.querySelector('.tab-label').textContent.split(' ')[0])")
+    FRONT = "document.querySelector('#note h1') && document.querySelector('#note h1').textContent.split(' ')[0]"
+    SIDE = "!document.getElementById('side').hidden && document.querySelector('#side-note h1') && document.querySelector('#side-note h1').textContent.split(' ')[0]"
+
+    def test_desk_tabs_and_the_split(self):
+        """Situations (a) and (c) of the spec: notes opened in tabs by a mouse's click, Ctrl+click
+        and middle click; another note on the other side by Alt+click, read there while the note
+        in front stays, its links opening there; a click brings it to the front; a tab moved
+        across; all of it as it was after a reload; the drawer over the whole page."""
+        self.desk()
+        self.screen([page("tree")])
+        self.click_node("D02")
+        self.assertTrue(self.b.wait(f"{self.FRONT} === 'D02'"), "the note did not open")
+        # one note: no tab strip
+        self.assertTrue(self.b.js("document.getElementById('drawer-tabs').hidden"))
+        # Ctrl+click: a new tab, in front; a plain click: in the current tab
+        self.click_node("E07", modifiers=2)
+        self.assertTrue(self.b.wait(f"{self.FRONT} === 'E07'"))
+        self.assertEqual(self.b.js(self.TABS), ["D02", "*E07"])
+        self.click_node("E04")
+        self.assertTrue(self.b.wait(f"{self.FRONT} === 'E04'"))
+        self.assertEqual(self.b.js(self.TABS), ["D02", "*E04"])
+        # the middle button: a new tab too
+        self.click_node("E07", button="middle")
+        self.assertTrue(self.b.wait(f"{self.FRONT} === 'E07'"))
+        self.assertEqual(self.b.js(self.TABS), ["D02", "E04", "*E07"])
+        # a tab clicked: in front; a tab's middle click closes it
+        self.click_el("#drawer-tabs .tab:first-child")
+        self.assertTrue(self.b.wait(f"{self.FRONT} === 'D02'"))
+        self.click_el("#drawer-tabs .tab:nth-child(2)", button="middle")
+        self.assertEqual(self.b.js(self.TABS), ["*D02", "E07"])
+        # Alt+click: on the other side, made on the left; D02 stays in front, where it was
+        right = self.b.js("document.getElementById('drawer').getBoundingClientRect().right")
+        self.click_node("T01", modifiers=1)
+        self.assertTrue(self.b.wait(f"{self.SIDE} === 'T01'"), "the other side did not open")
+        self.assertEqual(self.b.js(self.FRONT), "D02")
+        at = self.b.js("(() => { const d = document.getElementById('drawer').getBoundingClientRect(), s = document.getElementById('side').getBoundingClientRect();"
+                       " return [Math.round(d.right), Math.round(s.right) === Math.round(d.left), Math.abs(d.width - s.width) < 2] })()")
+        self.assertEqual(at, [round(right), True, True])
+        self.assertEqual(self.b.js(self.SIDE_TABS), ["*T01"])
+        # a link on the other side opens there; the note in front stays
+        self.click_el("#side-note a[data-go^='E07']")
+        self.assertTrue(self.b.wait(f"{self.SIDE} === 'E07'"))
+        self.assertEqual(self.b.js(self.FRONT), "D02")
+        # a click in the other side's text brings it to the front; the note that was there goes to the other side
+        self.click_el("#side-note h1")
+        self.assertTrue(self.b.wait(f"{self.FRONT} === 'E07' && {self.SIDE} === 'D02'"), self.b.js(f"[{self.FRONT}, {self.SIDE}]"))
+        # Alt+click on a tab moves it across: the side it left, empty, goes; the other side had E07 already, and shows it
+        self.click_el("#drawer-tabs .tab.on", modifiers=1)
+        self.assertTrue(self.b.wait("document.getElementById('side').hidden"), "the split did not end")
+        self.assertTrue(self.b.wait(f"{self.FRONT} === 'E07'"))
+        self.assertEqual(self.b.js(self.TABS), ["D02", "*E07"])
+        # split again, then a reload: the tabs, the split and the note in front as they were
+        self.click_node("T01", modifiers=1)
+        self.assertTrue(self.b.wait(f"{self.SIDE} === 'T01'"))
+        self.b.open(self.url)
+        self.assertTrue(self.b.wait(f"{self.FRONT} === 'E07' && {self.SIDE} === 'T01'"), "the tabs were not kept")
+        self.assertEqual(self.b.js(self.TABS), ["D02", "*E07"])
+        # the drawer over the whole page: the two sides share it
+        self.click_el("#drawer-full")
+        widths = self.b.js("[document.querySelector('main').clientWidth, document.getElementById('drawer').getBoundingClientRect().width, document.getElementById('side').getBoundingClientRect().width]")
+        self.assertLess(abs(widths[1] - widths[0] / 2), 2, widths)
+        self.assertLess(abs(widths[2] - widths[0] / 2), 2, widths)
+        self.click_el("#drawer-full")
+        # the drawer's ✕ shuts both; the next note opened comes back in the tab in front, the split with it
+        self.click_el("#drawer-close")
+        self.assertTrue(self.b.js("document.getElementById('drawer').hidden && document.getElementById('side').hidden"))
+        self.click_node("E04")
+        self.assertTrue(self.b.wait(f"{self.FRONT} === 'E04' && {self.SIDE} === 'T01'"))
+        self.assertEqual(self.b.js(self.TABS), ["D02", "*E04"])
+        self.assertEqual(self.b.errors, [])
+
+    def test_desk_note_window(self):
+        """A note in a window of its own: the page with the drawer alone, over the whole window."""
+        self.desk(900, 800)
+        self.b.js("try { localStorage.clear(); sessionStorage.clear() } catch (e) {}")
+        self.b.open(self.url + ("&" if "?" in self.url else "?") + "note=E07&window=1")
+        self.assertTrue(self.b.wait(f"{self.FRONT} === 'E07'"))
+        got = self.b.js("[document.body.classList.contains('note-window'), getComputedStyle(document.getElementById('bar')).display,"
+                        " Math.round(document.getElementById('drawer').getBoundingClientRect().width) === document.querySelector('main').clientWidth,"
+                        " getComputedStyle(document.getElementById('drawer-close')).display]")
+        self.assertEqual(got, [True, "none", True, "none"])
+        self.assertEqual(self.b.errors, [])
+
+    def test_phone_lists_the_notes_open(self):
+        """On a phone one note fills the screen; the drawer's button counts the notes open, lists
+        them at a tap, and a tap on one shows it; Back closes the list."""
+        w, h = SIZES[0]
+        self.b.size(w, h)
+        self.screen([page("tree"), tap_node("D00"), tap_node("E07", ctrl=True)])
+        self.assertTrue(self.b.wait(f"{self.FRONT} === 'E07'"))
+        self.assertEqual(self.b.js("[getComputedStyle(document.getElementById('drawer-tabs')).display, document.querySelector('#drawer-opened .count').textContent]"), ["none", "2"])
+        self.b.tap("#drawer-opened")
+        self.assertTrue(self.b.wait("!document.getElementById('tab-list').hidden"))
+        self.assertEqual(self.b.js("[...document.querySelectorAll('#tab-list .tab-go')].map(b => b.textContent.split(' ')[0])"), ["D00", "E07"])
+        self.b.js("history.back()")
+        self.assertTrue(self.b.wait("document.getElementById('tab-list').hidden"), "Back did not close the list")
+        self.assertTrue(self.b.js("!document.getElementById('drawer').hidden"))
+        self.b.tap("#drawer-opened")
+        self.assertTrue(self.b.wait("!document.getElementById('tab-list').hidden"))
+        self.b.tap("#tab-list .tab-row:first-child .tab-go")
+        self.assertTrue(self.b.wait(f"{self.FRONT} === 'D00' && document.getElementById('tab-list').hidden"))
         self.assertEqual(self.b.errors, [])
 
     def test_back_closes_what_is_open(self):

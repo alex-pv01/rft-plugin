@@ -151,10 +151,12 @@ main { position: relative; flex: 1; min-height: 0; }
 .hint { margin-top: 6px; }
 /* --drawer-w: the default width, or the one dragged on the drawer's left edge (set on main by app.js) */
 main { --drawer-w: calc(480px * var(--font-scale)); }
+/* --drawers-w: what the drawer takes, both sides of a split drawer (web/tabs.js), or the whole page */
+main { --drawers-w: var(--drawer-w); }
 #drawer { position: absolute; top: 0; right: 0; bottom: 0; width: min(var(--drawer-w), 92vw);
   overflow: auto; background: var(--panel); border-left: 1px solid var(--line); padding: 10px 16px 24px;
   font-size: calc(14.5px * var(--font-scale)); line-height: 1.55; }
-#drawer-resize { position: absolute; top: 0; bottom: 0; right: min(var(--drawer-w), 92vw); width: 9px;
+#drawer-resize { position: absolute; top: 0; bottom: 0; right: min(var(--drawers-w), 92vw); width: 9px;
   transform: translateX(50%); cursor: col-resize; z-index: 3; touch-action: none; }
 /* the notebook's pane and its edge come between the drawer and its edge */
 #drawer[hidden] ~ #drawer-resize { display: none; }
@@ -162,7 +164,9 @@ main { --drawer-w: calc(480px * var(--font-scale)); }
 #drawer-resize:hover::after, #drawer-resize:focus-visible::after, body.resizing #drawer-resize::after { background: var(--accent); }
 #drawer-resize:focus-visible { outline: none; }
 body.resizing, body.resizing * { cursor: col-resize !important; user-select: none; }
-.drawer-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.drawer-head { display: flex; justify-content: space-between; align-items: center; gap: 4px 8px; flex-wrap: wrap; }
+/* the note's line keeps a readable width: the actions go under it when the drawer is narrow */
+#drawer-meta { flex: 1 1 16em; }
 .drawer-actions { display: flex; gap: 4px; flex: none; }
 button.primary { border-color: var(--accent); color: var(--accent); }
 #drawer.editing:not([hidden]) { display: flex; flex-direction: column; overflow: hidden; }
@@ -185,23 +189,23 @@ button.primary { border-color: var(--accent); color: var(--accent); }
 .adder input:focus, .adder select:focus { outline: none; border-color: var(--accent); }
 .edit-nokey { margin: 8px 0; padding: 6px 10px; border-radius: 6px; border: 1px solid var(--planned); }
 .editor-hint { font-size: 0.85em; }
-#note h1 { font-size: 1.25em; margin: 8px 0; }
-#note h2 { font-size: 1.08em; margin: 14px 0 4px; }
-#note a { color: var(--accent); cursor: pointer; text-decoration: none; }
-#note a:hover { text-decoration: underline; }
-#note code { background: var(--bg); padding: 0 3px; border-radius: 4px; }
-#note pre { background: var(--bg); padding: 8px; overflow: auto; border-radius: 6px; }
-#note table { border-collapse: collapse; }
-#note td { border: 1px solid var(--line); padding: 2px 6px; }
-#note .missing { color: var(--muted); }
+:is(#note, #side-note) h1 { font-size: 1.25em; margin: 8px 0; }
+:is(#note, #side-note) h2 { font-size: 1.08em; margin: 14px 0 4px; }
+:is(#note, #side-note) a { color: var(--accent); cursor: pointer; text-decoration: none; }
+:is(#note, #side-note) a:hover { text-decoration: underline; }
+:is(#note, #side-note) code { background: var(--bg); padding: 0 3px; border-radius: 4px; }
+:is(#note, #side-note) pre { background: var(--bg); padding: 8px; overflow: auto; border-radius: 6px; }
+:is(#note, #side-note) table { border-collapse: collapse; }
+:is(#note, #side-note) td { border: 1px solid var(--line); padding: 2px 6px; }
+:is(#note, #side-note) .missing { color: var(--muted); }
 /* math: a wide formula scrolls on its own instead of widening the drawer */
-#note .katex-display { margin: 0.6em 0; overflow-x: auto; overflow-y: hidden; padding: 2px 0; }
-#note .math-block .katex-display { margin: 0.8em 0; }
-#note code.math { color: var(--muted); }
+:is(#note, #side-note) .katex-display { margin: 0.6em 0; overflow-x: auto; overflow-y: hidden; padding: 2px 0; }
+:is(#note, #side-note) .math-block .katex-display { margin: 0.8em 0; }
+:is(#note, #side-note) code.math { color: var(--muted); }
 /* images: never wider than the drawer; a width given in the note kept below that */
-#note a.image { display: inline-block; max-width: 100%; vertical-align: middle; }
-#note img { max-width: 100%; object-fit: contain; vertical-align: middle; border-radius: 4px; }
-#note img:not([height]) { height: auto; }
+:is(#note, #side-note) a.image { display: inline-block; max-width: 100%; vertical-align: middle; }
+:is(#note, #side-note) img { max-width: 100%; object-fit: contain; vertical-align: middle; border-radius: 4px; }
+:is(#note, #side-note) img:not([height]) { height: auto; }
 #tooltip { position: fixed; pointer-events: none; padding: 4px 8px; border-radius: 6px; font-size: calc(13px * var(--font-scale));
   background: var(--panel); border: 1px solid var(--line); max-width: 360px; z-index: 5; }
 @media (max-width: 640px) { #legend, #legend-toggle { display: none; } #search { min-width: 120px; flex: 1; } }
@@ -278,7 +282,7 @@ button.linkish { border: 0; background: none; color: var(--accent); padding: 0; 
 .fn-pop .fn-n { color: var(--accent); font-weight: 700; margin-right: 6px; }
 .fn-pop a { color: var(--accent); cursor: pointer; }
 /* a highlight the user made, ==like this== in the note */
-#note mark.hl { color: inherit; border-radius: 2px; padding: 0 1px;
+:is(#note, #side-note) mark.hl { color: inherit; border-radius: 2px; padding: 0 1px;
   background: light-dark(color-mix(in srgb, #ffe419 65%, transparent), color-mix(in srgb, #ffe419 32%, transparent)); }
 #note mark.c-mark, #note .math-block.c-mark { color: inherit; border-radius: 2px; cursor: pointer;
   background: color-mix(in srgb, var(--planned) 30%, transparent); }
@@ -413,7 +417,7 @@ body[data-page="slides"] #legend-toggle { display: none !important; }
   font-size: calc(13px * var(--font-scale)); }
 #kanban[hidden] { display: none; }
 main:has(#filters:not([hidden])) #kanban { left: min(280px, 85vw); }
-main:has(#drawer:not([hidden])) #kanban { right: min(var(--drawer-w), 92vw); }
+main:has(#drawer:not([hidden])) #kanban { right: min(var(--drawers-w), 92vw); }
 .kb-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; padding: 8px 12px 2px; }
 .kb-bar .seg { align-items: center; gap: 4px; }
 .kb-limits .full { font-weight: 600; }
@@ -486,7 +490,7 @@ select.prio option { color: var(--fg); font-weight: 400; }
   font-size: calc(13px * var(--font-scale)); --risk: var(--p-urgent); --wk: color-mix(in oklab, var(--line) 35%, transparent); }
 #calendar[hidden] { display: none; }
 main:has(#filters:not([hidden])) #calendar { left: min(280px, 85vw); }
-main:has(#drawer:not([hidden])) #calendar { right: min(var(--drawer-w), 92vw); }
+main:has(#drawer:not([hidden])) #calendar { right: min(var(--drawers-w), 92vw); }
 .cal-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 12px; padding: 8px 12px 4px; }
 .cal-bar .seg { display: inline-flex; gap: 0; }
 .cal-bar .seg button { border-radius: 0; margin-left: -1px; }
@@ -822,7 +826,7 @@ main.artifact-open:has(#drawer:not([hidden])) #kanban, main.artifact-open:has(#d
 /* the concept view keeps its tree beside an artifact opened from it (app.js draws it again to fit) */
 main.artifact-open:has(#drawer:not([hidden])) #concept-canvas { width: calc(100% - min(var(--artifact-w), 92vw)); }
 #drawer.artifact-mode:not([hidden]) { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; }
-#drawer.artifact-mode > :not(#artifact-view) { display: none !important; }
+#drawer.artifact-mode > :not(#artifact-view):not(#drawer-tabs):not(#tab-list) { display: none !important; }
 #artifact-view:not([hidden]) { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 #artifact-view .drawer-head { align-items: flex-start; }
 .art-title { font-size: 1.15em; margin: 6px 0 2px; }
@@ -977,7 +981,7 @@ main:has(#nbpane:not([hidden])) #kanban, main:has(#nbpane:not([hidden])) #calend
 #manuscript { position: absolute; inset: 0; display: flex; flex-direction: column; min-width: 0; background: var(--bg);
   font-size: calc(13px * var(--font-scale)); }
 #manuscript[hidden] { display: none; }
-main:has(#drawer:not([hidden])) #manuscript { right: min(var(--drawer-w), 92vw); }
+main:has(#drawer:not([hidden])) #manuscript { right: min(var(--drawers-w), 92vw); }
 .ms-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
 .ms-bar select, .ms-new-form select, .ms-new-form input { font: inherit; font-size: 12px; padding: 3px 6px; border-radius: 6px;
   border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
@@ -1148,7 +1152,7 @@ button.ms-report { border: none; background: none; font: inherit; font-size: 11.
 #slides { position: absolute; inset: 0; display: flex; flex-direction: column; min-width: 0; background: var(--bg);
   font-size: calc(13px * var(--font-scale)); }
 #slides[hidden] { display: none; }
-main:has(#drawer:not([hidden])) #slides { right: min(var(--drawer-w), 92vw); }
+main:has(#drawer:not([hidden])) #slides { right: min(var(--drawers-w), 92vw); }
 .sl-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
 .sl-bar [hidden] { display: none; }
 .sl-name { font-size: 13px; }
@@ -1590,4 +1594,66 @@ dialog.agent-setup::backdrop { background: rgb(0 0 0 / 0.35); }
 .status-pick:disabled { cursor: default; opacity: 1; }
 @media (max-width: 700px), (pointer: coarse) {
   .status-pick { min-height: 44px; font-size: 16px; padding: 0 8px; margin: 0; border-color: var(--line); border-radius: 22px; }
+}
+
+/* ---------------------------------------------------------------- tabs, a split drawer, the note window (web/tabs.js) */
+.tabs { display: flex; align-items: flex-end; gap: 2px; overflow-x: auto; scrollbar-width: thin; position: sticky; top: 0; z-index: 5;
+  margin: -10px -16px 8px; padding: 6px 8px 0; border-bottom: 1px solid var(--line); background: var(--panel); }
+.tabs[hidden] { display: none; }
+.tab { display: inline-flex; align-items: center; gap: 2px; flex: none; max-width: 15em; padding: 3px 2px 4px 9px; margin-bottom: -1px;
+  border: 1px solid transparent; border-bottom: 0; border-radius: 6px 6px 0 0; color: var(--muted); cursor: pointer;
+  font-size: calc(12.5px * var(--font-scale)); line-height: 1.3; white-space: nowrap; user-select: none; }
+.tab:hover { color: var(--fg); }
+.tab.on { color: var(--fg); border-color: var(--line); background: var(--panel); }
+#drawer .tab.on { box-shadow: inset 0 2px 0 var(--accent); }
+.tab.gone .tab-label { text-decoration: line-through; }
+.tab-label { overflow: hidden; text-overflow: ellipsis; }
+.tab-close { border: 0; background: transparent; padding: 0 5px; font-size: 13px; line-height: 1.2; color: var(--muted); border-radius: 4px; }
+.tab-close:hover { background: var(--line); color: var(--fg); }
+/* the other side: the note to read, beside the drawer; the side in front keeps its place */
+#side { position: absolute; top: 0; bottom: 0; right: calc(var(--drawers-w) / 2); width: calc(var(--drawers-w) / 2);
+  overflow: auto; background: var(--panel); border-left: 1px solid var(--line); padding: 10px 16px 24px;
+  font-size: calc(14.5px * var(--font-scale)); line-height: 1.55; cursor: pointer; }
+#side[hidden] { display: none; }
+#side-note { cursor: auto; }
+#side .tabs .tab.on { opacity: 0.85; }
+.side-fns { font-size: 0.88em; color: var(--muted); border-top: 1px solid var(--line); padding-top: 6px; }
+main.split { --drawers-w: min(calc(var(--drawer-w) * 2), 100%); }
+main.split #drawer, main.split.artifact-open #drawer { width: calc(var(--drawers-w) / 2); }
+main.split.focus-left #drawer { right: calc(var(--drawers-w) / 2); }
+main.split.focus-left #side { right: 0; }
+main.split #drawer-resize, main.split.artifact-open #drawer-resize { right: var(--drawers-w); }
+main.split :is(#kanban, #calendar, #manuscript, #slides) { right: var(--drawers-w) !important; }
+main.drawers-full { --drawers-w: 100%; }
+main.drawers-full #drawer, main.drawers-full.artifact-open #drawer { width: 100%; }
+main.drawers-full.split #drawer, main.drawers-full.split.artifact-open #drawer { width: 50%; }
+main.drawers-full #drawer-resize { display: none; }
+main.tab-dragging #canvas, main.tab-dragging #side { outline: 2px dashed var(--accent); outline-offset: -6px; }
+#drawer-opened { position: relative; }
+#drawer-opened .count { position: absolute; top: -5px; right: -5px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px;
+  background: var(--accent); color: var(--panel); font-size: 10px; line-height: 16px; text-align: center; }
+/* the open notes' list: a phone's (on a wider screen the tabs say it) */
+.tab-list { position: absolute; z-index: 6; left: 8px; right: 8px; top: 56px; max-height: 60vh; overflow: auto; padding: 6px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--panel); box-shadow: 0 6px 24px light-dark(#1f232833, #000000aa); }
+.tab-list[hidden] { display: none; }
+.tab-list-head { display: flex; justify-content: space-between; align-items: center; padding: 2px 4px 6px; }
+.tab-row { display: flex; align-items: center; gap: 4px; border-radius: 8px; }
+.tab-row.on { background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.tab-row.gone .tab-go { text-decoration: line-through; color: var(--muted); }
+.tab-go { flex: 1; min-width: 0; text-align: left; border: 0; background: transparent; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* a note window: the drawer alone, over the whole window */
+body.note-window :is(#bar, #crumbs, #corner, #drawer-resize, #drawer-close, #legend) { display: none !important; }
+body.note-window main { --drawers-w: 100%; }
+body.note-window #drawer { border-left: 0; }
+/* on a desk the tabs say what is open; on a phone the drawer counts it, and one note fills the screen */
+@media (min-width: 701px) { #drawer-opened { display: none !important; } }
+@media (max-width: 700px) {
+  #side, #drawer-tabs, #drawer-full, #drawer-window { display: none !important; }
+  #drawer-meta { flex: none; }
+  main.split #drawer, main.split.artifact-open #drawer, main.drawers-full.split #drawer { width: 100%; right: 0; }
+  main.split :is(#kanban, #calendar, #manuscript, #slides) { right: 0 !important; }
+  #drawer-opened { order: 0; }
+  .tab-list { position: fixed; top: auto; bottom: calc(12px + env(safe-area-inset-bottom)); max-height: 70vh; }
+  .tab-go, .tab-row .tab-close, #tab-list-close { min-height: 44px; min-width: 44px; font-size: 16px; }
+  .tab-go { padding: 0 12px; }
 }

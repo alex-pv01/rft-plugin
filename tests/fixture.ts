@@ -38,7 +38,7 @@ export const E02 = 'E02 Variant run'
 /** Stand-ins for the web view's files, with the markers the static export inlines. */
 export const WEB_FILES: Record<string, string> = {
   'web/index.html': '<!doctype html><html><head><script src="theme.js" data-rft-inline></script><link rel="stylesheet" href="app.css" data-rft-inline><link rel="stylesheet" href="vendor/katex.v0.16.22.min.css" data-rft-inline><link rel="stylesheet" href="vendor/codemirror.v5.65.16.min.css"></head><body>' +
-    '<script src="vendor/d3.v7.9.0.min.js" data-rft-inline></script><script src="vendor/katex.v0.16.22.min.js" data-rft-inline></script><script src="filters.js" data-rft-inline></script><script src="kanban.js" data-rft-inline></script><script src="schedule.js" data-rft-inline></script>' +
+    '<script src="vendor/d3.v7.9.0.min.js" data-rft-inline></script><script src="vendor/katex.v0.16.22.min.js" data-rft-inline></script><script src="filters.js" data-rft-inline></script><script src="kanban.js" data-rft-inline></script><script src="tabs.js" data-rft-inline></script><script src="schedule.js" data-rft-inline></script>' +
     '<script src="layout.js" data-rft-inline></script><script src="concepts.js" data-rft-inline></script><script src="markdown.js" data-rft-inline></script><script src="scratchpad.js" data-rft-inline></script><script src="inbox.js"></script><script src="queue.js"></script><script src="vendor/codemirror.v5.65.16.min.js"></script><script src="manuscript.js"></script><script src="artifacts.js" data-rft-inline></script>' +
     '<script src="app.js" data-rft-inline></script><script src="phone.js" data-rft-inline></script></body></html>',
   'web/app.css': 'body { color: red }',
@@ -48,6 +48,7 @@ export const WEB_FILES: Record<string, string> = {
   'web/vendor/katex.v0.16.22.min.css': '/* katex css */',
   'web/filters.js': '/* filters */',
   'web/kanban.js': '/* kanban */',
+  'web/tabs.js': '/* tabs */',
   'web/phone.js': '/* phone */',
   'web/schedule.js': '/* schedule */',
   'web/layout.js': '/* layout */',

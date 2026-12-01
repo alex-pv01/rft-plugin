@@ -108,6 +108,7 @@
     const WATCH = [
       { name: 'drawer', kind: 'drawer', el: '#drawer', open: () => shown('#drawer'),
         close: () => click(drawer.classList.contains('artifact-mode') ? '#art-close' : '#drawer-close') },
+      { name: 'tabs', el: '#tab-list', open: () => shown('#tab-list'), close: () => click('#tab-list-close') },
       { name: 'notebook', el: '#nbpane', open: () => shown('#nbpane'), close: () => click('#nb-close') },
       { name: 'filters', el: '#filters', open: () => shown('#filters'), close: () => click('#filters-close') },
       { name: 'pad', el: '#pad', open: () => shown('#pad'), close: () => click('#pad-close') },

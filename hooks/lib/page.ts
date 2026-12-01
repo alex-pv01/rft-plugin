@@ -8,7 +8,7 @@ import type { Meeting, Milestone } from './dates'
 import type { Tree } from './vault'
 import { bodyOf, conceptOrder, tagCounts } from './vault'
 
-export type PageAssets = { html: string; css: string; js: string; d3: string; katex: string; katexCss: string; filters: string; kanban: string; layout: string; concepts: string; markdown: string; theme: string; schedule: string; scratchpad: string; artifacts: string; phone: string; latex: string; frame: string; frameCss: string }
+export type PageAssets = { html: string; css: string; js: string; d3: string; katex: string; katexCss: string; filters: string; kanban: string; tabs: string; layout: string; concepts: string; markdown: string; theme: string; schedule: string; scratchpad: string; artifacts: string; phone: string; latex: string; frame: string; frameCss: string }
 
 export const ASSET_PATHS = {
   html: 'web/index.html',
@@ -16,6 +16,7 @@ export const ASSET_PATHS = {
   js: 'web/app.js',
   filters: 'web/filters.js',
   kanban: 'web/kanban.js',
+  tabs: 'web/tabs.js',
   schedule: 'web/schedule.js',
   layout: 'web/layout.js',
   concepts: 'web/concepts.js',
@@ -60,6 +61,7 @@ export function staticPage(a: PageAssets, tree: Tree, texts: Record<string, stri
     .replace(/<script src="vendor\/katex[^"]*" data-rft-inline><\/script>/, () => script(a.katex))
     .replace(/<script src="filters\.js" data-rft-inline><\/script>/, () => script(a.filters))
     .replace(/<script src="kanban\.js" data-rft-inline><\/script>/, () => script(a.kanban))
+    .replace(/<script src="tabs\.js" data-rft-inline><\/script>/, () => script(a.tabs))
     .replace(/<script src="schedule\.js" data-rft-inline><\/script>/, () => script(a.schedule))
     .replace(/<script src="layout\.js" data-rft-inline><\/script>/, () => script(a.layout))
     .replace(/<script src="concepts\.js" data-rft-inline><\/script>/, () => script(a.concepts))
