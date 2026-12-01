@@ -74,14 +74,15 @@
 
   /**
    * What an item's row says of its reading: whether its reading note holds the user's part or
-   * Claude's impression (`notes`, by key, as the server gives them), the user's read mark, whether
-   * its discussion still waits for a chat (`waiting`: the keys of those that do), and what its one
-   * button asks of the chat: Process before the mark, Discuss after it.
+   * Claude's impression, and whether a close Claude asked for waits there for the user (`notes`,
+   * by key, as the server gives them), the user's read mark, whether its discussion still waits
+   * for a chat (`waiting`: the keys of those that do), and what its one button asks of the chat:
+   * Process before the mark, Discuss after it.
    */
   function reading(item, notes, waiting) {
     const note = (notes && notes[item.key]) || {}
     const read = item.read || ''
-    return { mine: !!note.mine, impression: !!note.impression, read, waiting: !!read && (waiting || []).includes(item.key), action: read ? 'discuss' : 'process' }
+    return { mine: !!note.mine, impression: !!note.impression, closing: !!note.closing, read, waiting: !!read && (waiting || []).includes(item.key), action: read ? 'discuss' : 'process' }
   }
 
   const NOTE_ICON = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h9l4 4v13a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z"/><path d="M9 10.5v3.5M9 10.5h1.5M13 10.5v3.5M13 10.5h1.5"/></svg>'
@@ -338,16 +339,21 @@
       return x
     }
 
-    /** The sign of an item's reading note, which opens it: lit when it holds the user's part, plain with Claude's impression alone, faint with none. */
+    /**
+     * The sign of an item's reading note, which opens it: lit when it holds the user's part, plain
+     * with Claude's impression alone, faint with none; a dot when a close Claude asked for waits
+     * there for the user to confirm.
+     */
     function noteOf(r) {
       const { item } = r
       const s = reading(item, notes, waiting)
-      const b = el('button', `inbox-note${s.mine ? ' mine' : ''}${s.impression ? ' imp' : ''}`)
+      const b = el('button', `inbox-note${s.mine ? ' mine' : ''}${s.impression ? ' imp' : ''}${s.closing ? ' closing' : ''}`)
       b.type = 'button'
       b.innerHTML = NOTE_ICON
       const holds = [s.mine ? 'your quotes and lines' : '', s.impression ? "Claude's impression" : ''].filter(Boolean).join(' and ')
-      b.title = `Reading note: ${holds ? `it holds ${holds}` : 'quotes from it and lines of your own, as you read it'}`
-      b.setAttribute('aria-label', `Reading note of ${label(item)}${holds ? `, with ${holds}` : ''}`)
+      const waits = s.closing ? '. A close Claude asked for waits for you there' : ''
+      b.title = `Reading note: ${holds ? `it holds ${holds}` : 'quotes from it and lines of your own, as you read it'}${waits}`
+      b.setAttribute('aria-label', `Reading note of ${label(item)}${holds ? `, with ${holds}` : ''}${waits ? ', and a close waiting for you' : ''}`)
       b.addEventListener('click', () => view.open(item))
       return b
     }
@@ -636,8 +642,13 @@
       if (view && view.isOpen()) return view.close()
       setOpen(panel.hidden)
     })
-    // back from a reading note: its sign on the row says what it holds now
-    if ($('reading')) $('reading').addEventListener('rft:reading-closed', () => load())
+    // back from a reading note: its sign on the row says what it holds now, and what was done there is said
+    if ($('reading')) {
+      $('reading').addEventListener('rft:reading-closed', ev => {
+        load()
+        if (ev.detail && ev.detail.said) setMsg(ev.detail.said, false, ASKED_MS)
+      })
+    }
     $('inbox-close').addEventListener('click', () => setOpen(false))
     $('inbox-add').addEventListener('submit', ev => {
       ev.preventDefault()

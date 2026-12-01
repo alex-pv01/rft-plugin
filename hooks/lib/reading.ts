@@ -26,27 +26,37 @@
 //
 // A discarded item keeps its reading note (docs/adr/0007): the file moves, as it is, to a folder
 // inside the reading notes' (Reading notes/Discarded/), and comes back with the item when the user
-// brings it back. No tool gives what a note holds while it is there.
+// brings it back. A processed item keeps its own too, in Reading notes/Processed/ (docs/adr/0009).
+// No tool gives what a note holds while it is in either.
+//
+// A close Claude cannot make because quotes of the user's are not in the note it names waits in
+// the note's head, for the user to confirm on the page (docs/adr/0009), as one line:
+//
+//     Close to confirm: → R02 (asked 2026-12-01)
 //
 // server/rft_reading.py reads the same file the same way, pattern for pattern, and
 // tests/fixtures/reading-note holds both to one list of cases. A change to a pattern here is a
 // change to the same pattern there.
 
-import type { AddInput, CloseInput } from './inbox'
-import { INBOX, InboxError, OUTCOMES, addItem, closeItem, countsOf, findIn, inboxText, itemAt, itemName, linkAt, loadInbox, oneLine, outcomeOf, restoreIn, rx, shown, strip } from './inbox'
+import type { AddInput, CloseInput, TreeOutcome } from './inbox'
+import { INBOX, InboxError, OUTCOMES, addItem, closeItem, closingOf, countsOf, findIn, inboxText, itemAt, itemName, linkAt, loadInbox, oneLine, outcomeOf, restoreIn, rx, shown, strip } from './inbox'
 import { inParts } from './fit'
 import type { Io, Loaded } from './vault'
-import { join, resolveId } from './vault'
+import { join } from './vault'
 
 export const READING_DIR = 'Reading notes'
 /** Inside it: the reading notes of the discarded items, kept as they were. */
 export const DISCARDED_DIR = 'Discarded'
+/** Inside it: the reading notes of the processed items, kept as they were but for a close that waited. */
+export const PROCESSED_DIR = 'Processed'
 export const MINE_HEAD = '## My reading'
 export const IMPRESSION_HEAD = "## Claude's impression"
 const MINE = rx(String.raw`^##[ \t]+my[ \t]+reading[ \t]*$`, true)
 // the heading of the impression: Claude's, or that of another agent the user set up, by its name (server/rft_reading.py writes that one)
 const AGENT = '[A-Za-z0-9][A-Za-z0-9 ._-]{0,39}'
 const IMPRESSION = rx(String.raw`^##[ \t]+(${AGENT})['’]s[ \t]+impression(?:[ \t]+\(([0-9]{4}-[0-9]{2}-[0-9]{2})\))?[ \t]*$`, true)
+// a close that waits for the user, in the head: the processed line's outcome, and the day Claude asked
+const CLOSING = rx(String.raw`^close[ \t]+to[ \t]+confirm[ \t]*:[ \t]*(→.*?)[ \t]*\(asked[ \t]+([0-9]{4}-[0-9]{2}-[0-9]{2})\)[ \t]*$`, true)
 const BLANK = rx(String.raw`^[ \t]*$`)
 const SCHEME = rx('^https?://', true)
 const UNSAFE = rx('[^A-Za-z0-9._-]+', false, true)
@@ -59,12 +69,15 @@ export class ReadingError extends InboxError {}
 
 /** `by`: the name of the agent that wrote it, when it is not Claude's own. */
 export type Impression = { date: string; text: string; by?: string }
+/** A close that waits for the user: the outcome as the processed line says it (`→ R02`), and the day Claude asked. */
+export type Closing = { outcome: string; date: string }
 /**
  * The file as read: its lines, as they are (`cr`: which ended with a carriage return before its
  * newline), and what they hold. `key`: the item it is of, by the first link of its head; `mine`:
- * the user's part; `impression`: Claude's, or null. `at`: the lines of the two headings.
+ * the user's part; `impression`: Claude's, or null; `closing`: a close that waits for the user, or
+ * null. `at`: the lines of the two headings, and that of the close.
  */
-export type ReadingNote = { crlf: boolean; lines: string[]; cr: boolean[]; key: string | null; mine: string; impression: Impression | null; at: [number | null, number | null] }
+export type ReadingNote = { crlf: boolean; lines: string[]; cr: boolean[]; key: string | null; mine: string; impression: Impression | null; closing: Closing | null; at: [number | null, number | null, number | null] }
 
 /** The file of the item with this key: its key in the characters a file name may have. `n`: the next name of the family. */
 export function fileName(key: string, n = 0): string {
@@ -110,11 +123,15 @@ function readLines(lines: string[], cr: boolean[], crlf: boolean): ReadingNote {
       break
     }
   }
+  let close: number | null = null
+  for (let n = 0; n < (mine ?? stop) && close === null; n++) if (CLOSING.test(lines[n]!)) close = n
+  const c = close === null ? null : CLOSING.exec(lines[close]!)!
   return {
     crlf, lines, cr, key,
     mine: mine === null ? '' : linesOf(lines.slice(mine + 1, stop).join('\n')).join('\n'),
     impression: imp === null ? null : impressionAt(lines, imp),
-    at: [mine, imp],
+    closing: c ? { outcome: c[1]!, date: c[2]! } : null,
+    at: [mine, imp, close],
   }
 }
 
@@ -207,6 +224,39 @@ export function withImpression(note: ReadingNote, impression: string[], today: s
 }
 
 /**
+ * The note with a close that waits for the user (`outcome`, as the processed line says it): its
+ * line in place of the one the head had, else right after the head's last line that is not blank.
+ * Nothing else changes.
+ */
+export function withClosing(note: ReadingNote, outcome: string, today: string): ReadingNote {
+  const line = `Close to confirm: ${oneLine(outcome)} (asked ${today})`
+  const [mine, imp, close] = note.at
+  let done: ReadingNote
+  if (close !== null) done = splice(note, close, close + 1, [line])
+  else {
+    let at = mine ?? imp ?? note.lines.length
+    while (at > 0 && BLANK.test(note.lines[at - 1]!)) at--
+    done = splice(note, at, at, [line])
+  }
+  if (done.closing?.outcome !== oneLine(outcome) || done.closing.date !== today || done.key !== note.key || done.mine !== note.mine) {
+    throw new ReadingError('the close would not read back from the reading note')
+  }
+  return done
+}
+
+/**
+ * The note without the close that waited: its line goes, and a blank line with it where that
+ * would leave the file starting with one, or two in a row. The note as it was when it had none.
+ */
+export function withoutClosing(note: ReadingNote): ReadingNote {
+  const close = note.at[2]
+  if (close === null) return note
+  const blank = (n: number) => n < note.lines.length && BLANK.test(note.lines[n]!)
+  const extra = blank(close + 1) && (close === 0 || blank(close - 1)) ? 1 : 0
+  return splice(note, close, close + 1 + extra, [])
+}
+
+/**
  * The quotes of a text: each run of lines that start with `>`, as its lines without the mark (and
  * the one space after it). A run of blank quote lines alone is none.
  */
@@ -251,30 +301,32 @@ export async function findNote(io: Io, vault: string, key: string): Promise<{ pa
 
 // ---------------------------------------------------------------- in a session
 
+type KeptDir = typeof DISCARDED_DIR | typeof PROCESSED_DIR
 const fileOf = (path: string) => `${READING_DIR}/${path.slice(path.lastIndexOf('/') + 1)}`
-const keptFileOf = (path: string) => `${READING_DIR}/${DISCARDED_DIR}/${path.slice(path.lastIndexOf('/') + 1)}`
+const keptFileOf = (path: string, dir: KeptDir) => `${READING_DIR}/${dir}/${path.slice(path.lastIndexOf('/') + 1)}`
 
-/** The names of the reading notes kept for discarded items; none while the folder is not there. */
-async function keptNames(io: Io, vault: string): Promise<Set<string>> {
+/** The names of the reading notes kept in one of the two folders; none while it is not there. */
+async function keptNames(io: Io, vault: string, dir: KeptDir): Promise<Set<string>> {
   try {
-    return new Set((await io.list(join(vault, READING_DIR, DISCARDED_DIR))).filter(f => f.kind === 'file').map(f => f.name))
+    return new Set((await io.list(join(vault, READING_DIR, dir))).filter(f => f.kind === 'file').map(f => f.name))
   } catch {
     return new Set()
   }
 }
 
 /**
- * Moves the reading note of a discarded item, as it is, to the discarded folder, under the first
- * name of its family that is free there. Its path there, or null when the item had no note.
+ * Moves the reading note of an item that left the inbox to the folder of its kind, under the first
+ * name of its family that is free there: a discarded item's as it is, a processed item's without
+ * a close that waited (it is answered). Its path there, or null when the item had no note.
  */
-export async function keepNote(io: Io, vault: string, key: string): Promise<string | null> {
+export async function keepNote(io: Io, vault: string, key: string, dir: KeptDir = DISCARDED_DIR): Promise<string | null> {
   const { path, note } = await findNote(io, vault, key)
   if (!note) return null
-  const names = await keptNames(io, vault)
+  const names = await keptNames(io, vault, dir)
   for (let n = 0; n < TRIES; n++) {
     if (names.has(fileName(key, n))) continue
-    const to = join(vault, READING_DIR, DISCARDED_DIR, fileName(key, n))
-    await io.write(to, noteText(note))
+    const to = join(vault, READING_DIR, dir, fileName(key, n))
+    await io.write(to, noteText(dir === PROCESSED_DIR ? withoutClosing(note) : note))
     await io.remove(path)
     return to
   }
@@ -287,7 +339,7 @@ export async function keepNote(io: Io, vault: string, key: string): Promise<stri
  * kept. A note the item already has is not written over: the kept one then stays where it is.
  */
 export async function returnNote(io: Io, vault: string, key: string): Promise<string | null> {
-  const names = await keptNames(io, vault)
+  const names = await keptNames(io, vault, DISCARDED_DIR)
   let from: string | null = null
   let text = ''
   for (let n = 0; n < TRIES; n++) {
@@ -413,8 +465,10 @@ export const readingGiven = (r: Reading, from: number, room: number): string => 
  * (docs/adr/0007). While the user's part holds something, an outcome that writes to the tree is
  * refused until the user marked the item as read, and until every quote of theirs stands word for
  * word, as a quote, in the note the outcome names (the reference, the literature note, the
- * reference a direction cites); once the item is closed the reading note's file is removed, its
- * quotes being in the tree. `later` closes nothing and removes nothing.
+ * reference a direction cites). Refused for quotes alone, the close waits in the reading note for
+ * the user, who confirms it on the page when they left those quotes out on purpose (docs/adr/0009).
+ * Once the item is closed its reading note is kept, in the processed folder. `later` closes
+ * nothing and moves nothing.
  */
 export async function closeWithNote(io: Io, loaded: Loaded, input: CloseInput): Promise<string> {
   const vault = loaded.config.vault
@@ -424,26 +478,28 @@ export async function closeWithNote(io: Io, loaded: Loaded, input: CloseInput): 
   const { path, note } = await findNote(io, vault, item.key)
   const mine = note?.mine ?? ''
   let carried = ''
-  if (mine && outcome !== 'discard') {
+  if (note && mine && outcome !== 'discard') {
     if (!item.read) {
       throw new ReadingError(`Not closed: the user's part of the reading note of ${itemName(item)} holds something you have not seen, and the outcome ${outcome} carries their quotes into the tree. `
         + 'Ask the user to mark the item as read (on its row in the tree view): the discussion starts from there.')
     }
-    const id = resolveId(loaded.tree, (outcome === 'direction' ? input.cites : input.note)?.trim())
-    const missing = id ? quotesMissing(mine, loaded.texts[id] ?? '') : []
-    if (id && missing.length) {
-      const n = quotesOf(mine).length
-      throw new ReadingError(`Not closed: ${missing.length} of the user's ${n} ${n === 1 ? 'quote' : 'quotes'} ${missing.length === 1 ? 'is' : 'are'} not in ${id} word for word, as quote lines (>). The first missing:\n${missing[0]!.map(l => `> ${l}`).join('\n')}\n`
-        + `Put ${missing.length === 1 ? 'it' : 'them'} in ${id} as the user wrote ${missing.length === 1 ? 'it' : 'them'}, then close the item.`)
+    const { line, holds } = closingOf(loaded, item, outcome as TreeOutcome, input)
+    const missing = quotesMissing(mine, loaded.texts[holds] ?? '')
+    if (missing.length) {
+      await io.write(path, noteText(withClosing(note, line, input.today)))
+      const n = quotesOf(mine).length, one = missing.length === 1
+      throw new ReadingError(`Not closed: ${missing.length} of the user's ${n} ${n === 1 ? 'quote' : 'quotes'} ${one ? 'is' : 'are'} not in ${holds} word for word, as quote lines (>). The first missing:\n${missing[0]!.map(l => `> ${l}`).join('\n')}\n`
+        + `Put ${one ? 'it' : 'them'} in ${holds} as the user wrote ${one ? 'it' : 'them'}, then close the item. `
+        + `If the user chose to leave ${one ? 'it' : 'them'} out, ${one ? 'it stays' : 'they stay'} out: this close (${line}) now waits for them in the item's reading note, where they confirm it themselves in the tree view. Tell them so.`)
     }
-    if (id && quotesOf(mine).length) carried = id
+    if (quotesOf(mine).length) carried = holds
   }
   const said = await closeItem(io, loaded, input)
   if (!note) return said
   if (outcome === 'discard') {
-    const to = await keepNote(io, vault, item.key)
-    return `${said} Its reading note is kept with it (${keptFileOf(to ?? path)})${mine ? ', with what the user wrote in it' : ''}.`
+    const to = await keepNote(io, vault, item.key, DISCARDED_DIR)
+    return `${said} Its reading note is kept with it (${keptFileOf(to ?? path, DISCARDED_DIR)})${mine ? ', with what the user wrote in it' : ''}.`
   }
-  await io.remove(path)
-  return `${said} Its reading note (${fileOf(path)}) is removed${carried ? `: the user's quotes are in ${carried}` : ''}.`
+  const to = await keepNote(io, vault, item.key, PROCESSED_DIR)
+  return `${said} Its reading note is kept, apart from the inbox (${keptFileOf(to ?? path, PROCESSED_DIR)})${carried ? `: the user's quotes are in ${carried}` : ''}.`
 }

@@ -528,7 +528,7 @@ async function runTool($: EngineInterface, name: string, i: Record<string, unkno
       // several in one call, in the order of the work: the impression before the user's part is asked for, the brief, the outcome last
       const said = impression ? [await saveImpression(io, loaded, link, impression, today())] : []
       if (brief) said.push(await saveBrief(io, loaded, link, brief, today()))
-      // the reading note is read before an outcome removes it, and given in the room the rest of the answer leaves:
+      // the reading note is read before an outcome moves it, and given in the room the rest of the answer leaves:
       // one longer than that comes in parts, never cut for good (the file is closed to Claude by other means)
       const noteNow = reading ? await readingOf(io, loaded, link) : null
       const closed = outcome ? [await closeWithNote(io, loaded, { link, outcome, note: str(i.note), cites: str(i.cites), reason: str(i.reason), today: today() })] : []

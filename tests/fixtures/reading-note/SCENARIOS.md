@@ -1,14 +1,16 @@
-# Reading notes: the three cases, step by step
+# Reading notes: the four cases, step by step
 
 Written from tests/fixtures/reading-note/scenarios.json by to_ts.py: edit that file, not this one.
 
-Claude proposed these cases; the user tried the feature and read them on 2026-11-24 and asked for no change.
+Claude proposed these cases; the user tried the feature and read A, B and C on 2026-11-24 and asked for no change.
 Case C was written again on 2026-11-27, when a discard came to keep the item and its reading note
 (docs/adr/0007): it was "a discard after quoting asks first". The user has not read the new C yet.
+Case D, and steps A9 and A11, were written on 2026-12-01, when a close refused for quotes came to wait for
+the user and a close came to keep the reading note (docs/adr/0009). The user has not read them yet.
 
 Each step says who acts and what happens, the call it is tested with, what the answer must say, and the
 files it changes, as they are after it. `{today}` is the day the test runs. A step of the user's is run
-against the page's server (tests/test_reading.py), a step of Claude's against the plugin's tool
+against the page's server (tests/test_server.py), a step of Claude's against the plugin's tool
 (tests/reading.test.ts); each starts from the files the step before it left. A "given" step is not
 run: it is what the user or Claude did outside the two (saving the link, writing a note of the tree).
 
@@ -245,12 +247,52 @@ Same subset sizes as E02?
 
 ### A9. Claude, with `rft_inbox`
 
-Claude closes the item: refused, because a quote of the user's is not in R02 word for word.
+Claude closes the item: refused, because a quote of the user's is not in R02 word for word. The close waits in the reading note's head all the same, for the user to confirm should they have left the quote out on purpose; here they did not, and Claude puts it in.
 
 - Asked: `rft_inbox {"link": "https://arxiv.org/abs/2406.01234", "outcome": "reference", "note": "R02"}`
 - The answer says: "Not closed: 1 of the user's 2 quotes is not in R02 word for word, as quote lines (>)."
 - The answer says: "> We find mixup complementary to RandAugment at every scale (Table 3)"
-- Files: none changes
+- The answer says: "this close (→ R02) now waits for them in the item's reading note, where they confirm it themselves in the tree view."
+- Files: only these change
+
+`Reading notes/arxiv-2406.01234.md`
+
+```markdown
+# Mixup at scale
+<https://arxiv.org/abs/2406.01234>
+Close to confirm: → R02 (asked {today})
+
+## My reading
+
+> The gain vanishes below 1k images (Sec. 4.2)
+
+Same subset sizes as E02?
+
+> We find mixup complementary to RandAugment at every scale (Table 3)
+
+## Claude's impression ({today})
+
+### Claims
+
+Mixup still improves top-1 accuracy at ViT-H scale, and the gain grows as labelled data shrinks down to 10% of ImageNet.
+
+### How
+
+ViT-B/L/H trained on ImageNet subsets of 1%, 10% and 100%, with and without mixup, three seeds each.
+
+### Key results
+
+- +1.2 top-1 for ViT-H at 10% of the data (Table 3)
+- no gain at 1% (Fig. 4)
+
+### Bearing on
+
+D01: the same question at larger scale. E02 uses the 10% subset.
+
+### Left open
+
+Whether the 1% result is the model or the schedule: only one schedule was tried.
+```
 
 ### A10. Given
 
@@ -295,11 +337,11 @@ E02 uses the same 10% subset, so its numbers can be set beside Table 3; the 1k-i
 
 ### A11. Claude, with `rft_inbox`
 
-Claude closes the item. It leaves the inbox for one line under Processed, and its reading note is removed: what it held is in R02.
+Claude closes the item. It leaves the inbox for one line under Processed, and its reading note is kept apart from it, in Processed/, without the close that waited: the user's quotes are in R02.
 
 - Asked: `rft_inbox {"link": "https://arxiv.org/abs/2406.01234", "outcome": "reference", "note": "R02"}`
 - The answer says: "Closed: Mixup at scale (https://arxiv.org/abs/2406.01234) → R02."
-- The answer says: "Its reading note (Reading notes/arxiv-2406.01234.md) is removed: the user's quotes are in R02."
+- The answer says: "Its reading note is kept, apart from the inbox (Reading notes/Processed/arxiv-2406.01234.md): the user's quotes are in R02."
 - Files: only these change
 
 `Inbox.md`
@@ -313,6 +355,44 @@ Claude closes the item. It leaves the inbox for one line under Processed, and it
 ```
 
 `Reading notes/arxiv-2406.01234.md`: no longer there
+
+`Reading notes/Processed/arxiv-2406.01234.md`
+
+```markdown
+# Mixup at scale
+<https://arxiv.org/abs/2406.01234>
+
+## My reading
+
+> The gain vanishes below 1k images (Sec. 4.2)
+
+Same subset sizes as E02?
+
+> We find mixup complementary to RandAugment at every scale (Table 3)
+
+## Claude's impression ({today})
+
+### Claims
+
+Mixup still improves top-1 accuracy at ViT-H scale, and the gain grows as labelled data shrinks down to 10% of ImageNet.
+
+### How
+
+ViT-B/L/H trained on ImageNet subsets of 1%, 10% and 100%, with and without mixup, three seeds each.
+
+### Key results
+
+- +1.2 top-1 for ViT-H at 10% of the data (Table 3)
+- no gain at 1% (Fig. 4)
+
+### Bearing on
+
+D01: the same question at larger scale. E02 uses the 10% subset.
+
+### Left open
+
+Whether the 1% result is the model or the schedule: only one schedule was tried.
+```
 
 ## B. Process with no reading note, then later
 
@@ -661,3 +741,219 @@ Same subset sizes as E02?
 ```
 
 `Reading notes/Discarded/arxiv-2406.01234.md`: no longer there
+
+## D. A quote left out after the discussion: Claude's close is refused and waits, the user confirms it on the page
+
+### D0. Given
+
+The user read the paper, quoted it twice and marked it as read; Claude's impression was saved before that.
+
+
+`Inbox.md`
+
+```markdown
+# Inbox
+
+- [Mixup at scale](https://arxiv.org/abs/2406.01234) — maybe relevant to D01 · high · added 2026-11-16 · read 2026-11-30
+```
+
+`Reading notes/arxiv-2406.01234.md`
+
+```markdown
+# Mixup at scale
+<https://arxiv.org/abs/2406.01234>
+
+## My reading
+
+> The gain vanishes below 1k images (Sec. 4.2)
+
+Same subset sizes as E02?
+
+> We find mixup complementary to RandAugment at every scale (Table 3)
+
+## Claude's impression (2026-11-29)
+
+### Claims
+
+Mixup still improves top-1 accuracy at ViT-H scale, and the gain grows as labelled data shrinks down to 10% of ImageNet.
+
+### How
+
+ViT-B/L/H trained on ImageNet subsets of 1%, 10% and 100%, with and without mixup, three seeds each.
+
+### Key results
+
+- +1.2 top-1 for ViT-H at 10% of the data (Table 3)
+- no gain at 1% (Fig. 4)
+
+### Bearing on
+
+D01: the same question at larger scale. E02 uses the 10% subset.
+
+### Left open
+
+Whether the 1% result is the model or the schedule: only one schedule was tried.
+```
+
+### D1. Given
+
+The discussion: the user picks reference, under D01, and leaves the second quote out, as RandAugment is not part of their setup. Claude writes R02 with the first quote alone.
+
+
+`references/R02 Mixup at scale.md`
+
+```markdown
+---
+id: R02
+type: reference
+status: done
+date: 2026-11-24
+parent: "[[D01 A better variant]]"
+children: []
+tags: [demo, reference, done]
+---
+
+# R02 · Mixup at scale
+
+**Parent:** [[D01 A better variant]]
+**Status:** done · **Date:** 2026-11-24
+
+## Source
+Doe et al. 2024, Mixup at scale. https://arxiv.org/abs/2406.01234
+
+## Summary
+Mixup still helps at ViT-H scale, most at 10% of the labels; no gain at 1%.
+
+## Quotes
+
+> The gain vanishes below 1k images (Sec. 4.2)
+
+## Relevance
+Same subset sizes as E02?
+
+## Children in the tree
+```
+
+### D2. Claude, with `rft_inbox`
+
+Claude closes the item: refused, because a quote of the user's is not in R02. The close waits in the reading note's head, and Claude tells the user so.
+
+- Asked: `rft_inbox {"link": "https://arxiv.org/abs/2406.01234", "outcome": "reference", "note": "R02"}`
+- The answer says: "Not closed: 1 of the user's 2 quotes is not in R02 word for word, as quote lines (>)."
+- The answer says: "> We find mixup complementary to RandAugment at every scale (Table 3)"
+- The answer says: "If the user chose to leave it out, it stays out: this close (→ R02) now waits for them in the item's reading note, where they confirm it themselves in the tree view. Tell them so."
+- Files: only these change
+
+`Reading notes/arxiv-2406.01234.md`
+
+```markdown
+# Mixup at scale
+<https://arxiv.org/abs/2406.01234>
+Close to confirm: → R02 (asked {today})
+
+## My reading
+
+> The gain vanishes below 1k images (Sec. 4.2)
+
+Same subset sizes as E02?
+
+> We find mixup complementary to RandAugment at every scale (Table 3)
+
+## Claude's impression (2026-11-29)
+
+### Claims
+
+Mixup still improves top-1 accuracy at ViT-H scale, and the gain grows as labelled data shrinks down to 10% of ImageNet.
+
+### How
+
+ViT-B/L/H trained on ImageNet subsets of 1%, 10% and 100%, with and without mixup, three seeds each.
+
+### Key results
+
+- +1.2 top-1 for ViT-H at 10% of the data (Table 3)
+- no gain at 1% (Fig. 4)
+
+### Bearing on
+
+D01: the same question at larger scale. E02 uses the 10% subset.
+
+### Left open
+
+Whether the 1% result is the model or the schedule: only one schedule was tried.
+```
+
+### D3. The user, on the page
+
+Opens the item's reading note. The view shows the close that waits, and the quote R02 does not hold.
+
+- Asked: `GET /api/reading?key=arxiv%3A2406.01234` `{}`
+- Answered: 200, with `{"text": "> The gain vanishes below 1k images (Sec. 4.2)\n\nSame subset sizes as E02?\n\n> We find mixup complementary to RandAugment at every scale (Table 3)", "closing": {"outcome": "→ R02", "date": "{today}", "holds": "R02", "quotes": 2, "missing": [["We find mixup complementary to RandAugment at every scale (Table 3)"]], "gone": [], "ready": true}}`
+- Files: none changes
+
+### D4. The user, on the page
+
+Presses Close in the view. The item leaves the inbox for one line under Processed, as Claude's close would have written it, and its reading note is kept in Processed/ without the close's line, the quote left out still in it.
+
+- Asked: `POST /api/inbox` `{"action": "close", "key": "arxiv:2406.01234"}`
+- Answered: 200, with `{"kept": "Reading notes/Processed/arxiv-2406.01234.md", "left_out": 1}`
+- Files: only these change
+
+`Inbox.md`
+
+```markdown
+# Inbox
+
+## Processed
+
+- {today} [Mixup at scale](https://arxiv.org/abs/2406.01234) → R02
+```
+
+`Reading notes/arxiv-2406.01234.md`: no longer there
+
+`Reading notes/Processed/arxiv-2406.01234.md`
+
+```markdown
+# Mixup at scale
+<https://arxiv.org/abs/2406.01234>
+
+## My reading
+
+> The gain vanishes below 1k images (Sec. 4.2)
+
+Same subset sizes as E02?
+
+> We find mixup complementary to RandAugment at every scale (Table 3)
+
+## Claude's impression (2026-11-29)
+
+### Claims
+
+Mixup still improves top-1 accuracy at ViT-H scale, and the gain grows as labelled data shrinks down to 10% of ImageNet.
+
+### How
+
+ViT-B/L/H trained on ImageNet subsets of 1%, 10% and 100%, with and without mixup, three seeds each.
+
+### Key results
+
+- +1.2 top-1 for ViT-H at 10% of the data (Table 3)
+- no gain at 1% (Fig. 4)
+
+### Bearing on
+
+D01: the same question at larger scale. E02 uses the 10% subset.
+
+### Left open
+
+Whether the 1% result is the model or the schedule: only one schedule was tried.
+```
+
+### D5. Claude, with `rft_inbox`
+
+Back in the chat, Claude asks for the reading note: the item is processed, as Claude's own close would have left it, and the note kept apart is closed to the tool.
+
+- Asked: `rft_inbox {"link": "https://arxiv.org/abs/2406.01234", "reading": true}`
+- The answer says: "Not in the inbox any more: Mixup at scale (https://arxiv.org/abs/2406.01234) was processed on {today} (R02)."
+- The answer never says: "RandAugment"
+- Files: none changes

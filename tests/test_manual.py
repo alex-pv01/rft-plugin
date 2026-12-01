@@ -100,7 +100,9 @@ class Manual(unittest.TestCase):
                      'Save the brief', 'at most three lines', 'never write from the title', 'Give the brief in the chat and stop', 'the impression is **frozen**',
                      'never open, search or edit its file by other means', 'never edit the user\'s part', 'Your reading is always written before you see the user\'s',
                      'Say where the two readings differ', 'only the user picks', 'Write nothing to the tree until they do', 'word for word, as quote lines (`>`)',
-                     'propose the wording in the chat first and write it only once they accept', 'its reading note is removed', 'gets **no priority**',
+                     'propose the wording in the chat first and write it only once they accept', 'its reading note is kept apart', 'gets **no priority**',
+                     # a close refused for quotes the user left out waits for them (docs/adr/0009)
+                     'that close waits for them to confirm in the item\'s reading note', 'never drop a quote yourself',
                      # a discard keeps the item, and only the user brings it back (docs/adr/0007)
                      'A `discard` asks nothing: the item is kept (`## Discarded`, `Reading notes/Discarded/`), closed to you',
                      'Only the user brings it back (`restore: true` if they ask)', 'met again, it stays discarded'):

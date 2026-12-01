@@ -111,6 +111,42 @@ class ReadingNoteFileTest(unittest.TestCase):
         with self.assertRaises(rft_reading.ReadingError):
             note.set_mine("## Codex's impression (2026-11-25)")
 
+    def test_a_close_that_waits_case_by_case_and_taken_away(self):
+        for case in self.cases["closing"]:
+            note = rft_reading.Note(case["text"])
+            self.assertEqual((note.key, note.mine, note.closing), (case["key"], case["mine"], case["closing"]), case["name"])
+            self.assertEqual(note.text(), case["text"], case["name"])
+            impression = note.impression
+            self.assertEqual(note.drop_closing(), case["closing"] is not None, case["name"])
+            self.assertEqual(note.text(), case["dropped"], case["name"])
+            self.assertEqual((note.key, note.mine, note.impression), (case["key"], case["mine"], impression), case["name"])
+        self.assertEqual(len([c for c in self.cases["closing"] if c["closing"] is None]), 2)
+
+    def test_what_the_plugin_writes_as_a_close_reads_the_same_here(self):
+        for case in self.cases["closes"]:
+            note = rft_reading.Note(case["want"])
+            self.assertEqual(note.closing, {"outcome": case["outcome"], "date": case["today"]}, case["name"])
+            self.assertEqual(note.mine, rft_reading.Note(case["text"]).mine, case["name"])
+            # the user's part written after it leaves it where it is
+            note.set_mine("> a quote")
+            self.assertEqual(note.closing, {"outcome": case["outcome"], "date": case["today"]}, case["name"])
+            if rft_reading.Note(case["text"]).closing is None:
+                back = rft_reading.Note(case["want"])
+                back.drop_closing()
+                self.assertEqual(back.text(), case["text"], case["name"])
+
+    def test_the_notes_a_close_names(self):
+        self.assertEqual(rft_reading.closing_ids("→ R02"), ("R02", "R02"))
+        self.assertEqual(rft_reading.closing_ids("→ R07 (literature entry)"), ("R07", "R07"))
+        self.assertEqual(rft_reading.closing_ids("→ D12, citing R15"), ("D12", "R15"))
+        self.assertIsNone(rft_reading.closing_ids("discarded: not for us"))
+
+    def test_the_quotes_of_the_users_part_and_those_a_note_does_not_hold_as_on_the_plugins_side(self):
+        for case in self.cases["quotes"]:
+            self.assertEqual(rft_reading.quotes_of(case["mine"]), case["quotes"], case["name"])
+        for case in self.cases["held"]:
+            self.assertEqual(rft_reading.quotes_missing(case["mine"], case["note"]), case["missing"], case["name"])
+
     def test_the_file_of_an_item_by_its_key(self):
         files = {}
         read = files.get

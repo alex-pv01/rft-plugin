@@ -632,6 +632,51 @@ export function outcomeOf(given: string): string {
 
 const A = (type: string) => `${/^[aeiou]/.test(type) ? 'an' : 'a'} ${type}`
 
+/** An outcome that writes to the tree: the item becomes, or goes into, a note of it. */
+export type TreeOutcome = 'reference' | 'literature entry' | 'direction'
+
+/**
+ * What closing an item with an outcome that writes to the tree would write, once its notes are
+ * checked: `line`, the processed line's outcome (`→ R15`, `→ R07 (literature entry)`, `→ D12,
+ * citing R15`); `holds`, the note the user's quotes go into (the reference, the literature note,
+ * the reference the direction cites); `advice`, what Claude may still fix. InboxError, in Claude's
+ * words, when a note is missing or of another kind.
+ */
+export function closingOf(loaded: Loaded, item: InboxItem, outcome: TreeOutcome, input: Pick<CloseInput, 'note' | 'cites'>): { line: string; holds: string; advice: string } {
+  const { nodes } = loaded.tree
+  const noteOf = (given: string | undefined, field: string, what: string) => {
+    const id = resolveId(loaded.tree, given?.trim())
+    if (!id) {
+      throw new InboxError(given?.trim()
+        ? `Not closed: there is no note ${given.trim()}. Make ${what} first (rft_add_node), then close the item with its id.`
+        : `Not closed: the outcome ${outcome} names ${what} (${field}). Make it first (rft_add_node), then close the item with its id.`)
+    }
+    return id
+  }
+  if (outcome === 'reference') {
+    const id = noteOf(input.note, 'note', 'the reference note of the item')
+    const n = nodes[id]!
+    if (n.type !== 'reference') throw new InboxError(`Not closed: ${id} is ${A(n.type)}, not a reference.`)
+    if (isLiterature(n)) throw new InboxError(`Not closed: ${id} is a literature note. An item added to it as one of its papers has the outcome "literature entry"; the outcome reference names a reference note of the item alone.`)
+    const advice = linksIn(sourceOf(loaded.texts[id] ?? '')).includes(item.key) ? '' : ` ${id}'s Source does not name this link (${item.url}): add it there, so that the link is known as ${id}'s when it is saved again.`
+    return { line: `→ ${id}`, holds: id, advice }
+  }
+  if (outcome === 'literature entry') {
+    const id = noteOf(input.note, 'note', 'the literature note the item was added to')
+    const n = nodes[id]!
+    if (!isLiterature(n)) throw new InboxError(`Not closed: ${id} is ${n.type === 'reference' ? 'a reference of one source' : A(n.type)}, not a literature note (a reference tagged literature, with its papers in a Papers section).`)
+    const advice = linksIn(loaded.texts[id] ?? '').includes(item.key) ? '' : ` ${id} does not name this link (${item.url}): check that its entry is in the Papers section, with the link.`
+    return { line: `→ ${id} (literature entry)`, holds: id, advice }
+  }
+  const id = noteOf(input.note, 'note', 'the direction the item sparked')
+  const n = nodes[id]!
+  if (n.type !== 'direction') throw new InboxError(`Not closed: ${id} is ${A(n.type)}, not a direction.`)
+  const ref = noteOf(input.cites, 'cites', 'the reference note of the item, which the direction cites')
+  if (nodes[ref]!.type !== 'reference') throw new InboxError(`Not closed: ${ref} is ${A(nodes[ref]!.type)}, not a reference. A direction from an item cites the reference note of the item (cites).`)
+  const advice = (n.refs ?? []).includes(ref) || (loaded.texts[id] ?? '').includes(`[[${nodes[ref]!.name}`) ? '' : ` ${id} does not link ${ref}: add it to its refs, so that the direction cites what it came from.`
+  return { line: `→ ${id}, citing ${ref}`, holds: ref, advice }
+}
+
 /**
  * Closes an item with the outcome the user picked (rft_inbox {link, outcome, ...}): it leaves the
  * inbox for the processed ones, pointing at the note it became, or for the discarded ones, kept
@@ -645,18 +690,6 @@ export async function closeItem(io: Io, loaded: Loaded, input: CloseInput): Prom
   const { box, item } = await itemAt(io, vault, input.link)
   const name = itemName(item)
   if (outcome === 'later') return `Left in the inbox for later: ${name}${item.brief ? `, with its brief (${item.brief.date})` : ', with no brief'}. Nothing closed.`
-  const { nodes } = loaded.tree
-  const noteOf = (given: string | undefined, field: string, what: string) => {
-    const id = resolveId(loaded.tree, given?.trim())
-    if (!id) {
-      throw new InboxError(given?.trim()
-        ? `Not closed: there is no note ${given.trim()}. Make ${what} first (rft_add_node), then close the item with its id.`
-        : `Not closed: the outcome ${outcome} names ${what} (${field}). Make it first (rft_add_node), then close the item with its id.`)
-    }
-    return id
-  }
-  let line: string
-  let advice = ''
   if (outcome === 'discard') {
     const reason = oneLine(input.reason)
     if (!reason) throw new InboxError('Not closed: a discard gives its reason in one line (reason): the user reads it later to know why they passed on the item.')
@@ -677,28 +710,7 @@ export async function closeItem(io: Io, loaded: Loaded, input: CloseInput): Prom
     return `Discarded: ${name} — ${reason}. It is kept whole under Discarded in ${INBOX}${input.today ? `, dated ${input.today}` : ''}${n > 1 ? ` (it was in the inbox ${n} times: all are discarded)` : ''}: only the user brings it back. `
       + `${left.length ? countsOf(left) : 'The inbox is empty'}.`
   }
-  if (outcome === 'reference') {
-    const id = noteOf(input.note, 'note', 'the reference note of the item')
-    const n = nodes[id]!
-    if (n.type !== 'reference') throw new InboxError(`Not closed: ${id} is ${A(n.type)}, not a reference.`)
-    if (isLiterature(n)) throw new InboxError(`Not closed: ${id} is a literature note. An item added to it as one of its papers has the outcome "literature entry"; the outcome reference names a reference note of the item alone.`)
-    if (!linksIn(sourceOf(loaded.texts[id] ?? '')).includes(item.key)) advice = ` ${id}'s Source does not name this link (${item.url}): add it there, so that the link is known as ${id}'s when it is saved again.`
-    line = `→ ${id}`
-  } else if (outcome === 'literature entry') {
-    const id = noteOf(input.note, 'note', 'the literature note the item was added to')
-    const n = nodes[id]!
-    if (!isLiterature(n)) throw new InboxError(`Not closed: ${id} is ${n.type === 'reference' ? 'a reference of one source' : A(n.type)}, not a literature note (a reference tagged literature, with its papers in a Papers section).`)
-    if (!linksIn(loaded.texts[id] ?? '').includes(item.key)) advice = ` ${id} does not name this link (${item.url}): check that its entry is in the Papers section, with the link.`
-    line = `→ ${id} (literature entry)`
-  } else {
-    const id = noteOf(input.note, 'note', 'the direction the item sparked')
-    const n = nodes[id]!
-    if (n.type !== 'direction') throw new InboxError(`Not closed: ${id} is ${A(n.type)}, not a direction.`)
-    const ref = noteOf(input.cites, 'cites', 'the reference note of the item, which the direction cites')
-    if (nodes[ref]!.type !== 'reference') throw new InboxError(`Not closed: ${ref} is ${A(nodes[ref]!.type)}, not a reference. A direction from an item cites the reference note of the item (cites).`)
-    if (!(n.refs ?? []).includes(ref) && !(loaded.texts[id] ?? '').includes(`[[${nodes[ref]!.name}`)) advice = ` ${id} does not link ${ref}: add it to its refs, so that the direction cites what it came from.`
-    line = `→ ${id}, citing ${ref}`
-  }
+  const { line, advice } = closingOf(loaded, item, outcome, input)
   // a link the user typed twice is two items: both are closed, each with its own line
   let now = box
   let closed = 0

@@ -3,7 +3,8 @@
 // the inbox (web/inbox.js) and kept in one file per item (Reading notes/ in the vault, read and
 // written through the server's api/reading, which writes the user's part and nothing else of the
 // file). Claude's impression of the item, when it has one, is shown folded under the box and is
-// never edited here. The pure part (a quote's lines, where a quote goes in the text) is tested on
+// never edited here. A close Claude asked for and could not make, because quotes of the user's are
+// not in the note it names, waits above the box for the user to confirm (docs/adr/0009). The pure part (a quote's lines, where a quote goes in the text) is tested on
 // its own; `mount` wires the view of the live page. Loaded before inbox.js and app.js; it sets
 // `globalThis.RftReading` and touches nothing else until mounted.
 (function (root) {
@@ -56,6 +57,25 @@
     return n
   }
 
+  /**
+   * What the view says of a close that waits for the user (`closing`, as the server's api/reading
+   * gives it): `text`, one line on what it is and what confirming it leaves out; `left`, the
+   * quotes the note does not hold, as quote lines; `can`: whether it can be confirmed (the notes
+   * it names are still in the tree). Null when no close waits.
+   */
+  function closingSays(c) {
+    if (!c) return null
+    const gone = c.gone || [], missing = c.missing || [], n = c.quotes || 0, m = missing.length
+    if (!c.ready) {
+      const what = gone.length ? `${gone.join(', ')} ${gone.length === 1 ? 'is' : 'are'} no longer in the tree` : 'it names no note of the tree'
+      return { text: `Claude asked to close it ${c.outcome}, but ${what}: ask Claude to close it again.`, left: '', can: false }
+    }
+    const said = m
+      ? ` ${m} of your ${n} ${n === 1 ? 'quote' : 'quotes'} ${m === 1 ? 'is' : 'are'} not in ${c.holds}: ${m === 1 ? 'it stays' : 'they stay'} here, in the reading note kept with the item.`
+      : ` Your quotes are all in ${c.holds} now.`
+    return { text: `Claude's close waits for you: ${c.outcome}.${said}`, left: missing.map(q => q.map(l => (l ? `> ${l}` : '>')).join('\n')).join('\n\n'), can: true }
+  }
+
   /** What the view is headed: the item's title, else `arXiv <id>`, `doi <doi>`, or the host and path of its address. */
   function label(item) {
     if (item.title) return item.title
@@ -78,12 +98,13 @@
     const panel = $('reading'), box = $('reading-text'), title = $('reading-title'), count = $('reading-count')
     const msg = $('reading-msg'), keep = $('reading-keep'), take = $('reading-take'), paste = $('reading-quote')
     const imp = $('reading-imp'), impHead = $('reading-imp-head'), impText = $('reading-imp-text'), file = $('reading-file')
+    const closing = $('reading-closing'), closingText = $('reading-closing-text'), closingGo = $('reading-closing-go'), closingLeft = $('reading-closing-left')
     if (!panel) return null
     let item = null // the item whose note is shown
     let version = null // the user's part as last read or written (null: the item has no note yet)
     let saved = null // its text then; null until it is first read
     let theirs = null // after a refused save: the part as it is now, { text, version }
-    let saving = false, again = false, failed = false, timer = 0, armed = false, reads = 0
+    let saving = false, again = false, failed = false, timer = 0, armed = false, reads = 0, confirming = false
     const dirty = () => saved !== null && box.value !== saved
     const readOnly = () => saved === null || !key()
     const url = () => `api/reading?key=${encodeURIComponent(item.key)}`
@@ -137,6 +158,65 @@
       impText.textContent = got.text
     }
 
+    /** A close that waits for the user, above the box; none for each new item until it is read. */
+    function showClosing(got) {
+      const says = closingSays(got)
+      closing.hidden = !says
+      if (!says) return
+      closingText.textContent = says.text
+      closingLeft.textContent = says.left
+      closingLeft.hidden = !says.left
+      closingGo.hidden = !says.can
+      closingGo.disabled = confirming || !key()
+      closingGo.title = `Close the item ${got.outcome}, as Claude asked: it leaves the inbox for Processed, and this reading note is kept with it${says.left ? ', the quotes left out still in it' : ''}`
+    }
+
+    /**
+     * The user confirms the close that waits: the item leaves the inbox as Claude's close would
+     * have left it, its reading note kept with it. What they typed is saved first: the note is no
+     * longer theirs to write here once the item is closed. The view closes, and the inbox says
+     * what was done.
+     */
+    async function confirmClose() {
+      if (!item || confirming || !key()) return
+      const of = item
+      confirming = true
+      closingGo.disabled = true
+      try {
+        clearTimeout(timer)
+        if (dirty() && !theirs) await save()
+        if (item !== of) return
+        if (dirty() || theirs) {
+          setMsg('Not closed: your text is not saved yet. Save it, then close.', true)
+          return
+        }
+        setMsg('Closing…')
+        const res = await fetch('api/inbox', {
+          method: 'POST',
+          cache: 'no-store',
+          headers: { 'Content-Type': 'application/json', 'X-RFT-Token': key() },
+          body: JSON.stringify({ action: 'close', key: of.key }),
+        })
+        const got = await res.json().catch(() => ({}))
+        if (item !== of) return
+        if (!res.ok) {
+          // a server from before this knows no such action
+          const old = res.status === 404 || (res.status === 400 && /^expected "action"/.test(String(got.error || '')))
+          setMsg(old ? 'Not closed: the server running is older than this page. /rft restart starts the new one.' : `Not closed: ${got.error || `the server answered ${res.status}`}.`, true)
+          load()
+          return
+        }
+        const n = got.left_out || 0
+        const outcome = got.closed && got.closed.outcome ? ` → ${got.closed.outcome}` : ''
+        close(`Closed${outcome}. Its reading note is kept${got.kept ? ` in ${got.kept}` : ''}${n ? `, with the ${n === 1 ? 'quote' : `${n} quotes`} you left out` : ''}.`)
+      } catch (e) {
+        setMsg('Not closed: the server is not answering.', true)
+      } finally {
+        confirming = false
+        if (!closing.hidden) closingGo.disabled = !key()
+      }
+    }
+
     /** Reads the note of the item shown; an answer for an item the view has left is dropped. */
     async function load() {
       if (!item) return
@@ -151,6 +231,7 @@
         }
         file.textContent = got.name || ''
         showImpression(got.impression)
+        showClosing(got.closing || null)
         if (theirs) theirs = { text: got.text, version: got.version }
         if (saving || theirs || dirty() || (saved !== null && got.version === version)) return
         version = got.version
@@ -227,6 +308,7 @@
       box.readOnly = true
       imp.open = false
       showImpression(null)
+      showClosing(null)
       showConflict(false)
       setMsg('')
       arm(false)
@@ -244,7 +326,8 @@
       })
     }
 
-    function close() {
+    /** Back to the inbox; `said`, what was done here, for the inbox to say. */
+    function close(said = '') {
       if (panel.hidden) return
       clearTimeout(timer)
       flush()
@@ -257,7 +340,7 @@
         inbox.hidden = false
         if (had) (inbox.querySelector('.inbox-note:focus, .inbox-link') || $('inbox-close')).focus()
       }
-      panel.dispatchEvent(new Event('rft:reading-closed'))
+      panel.dispatchEvent(new CustomEvent('rft:reading-closed', { detail: { said: typeof said === 'string' ? said : '' } }))
     }
 
     box.addEventListener('input', () => {
@@ -313,7 +396,8 @@
       arm(true)
       box.focus()
     })
-    $('reading-close').addEventListener('click', close)
+    $('reading-close').addEventListener('click', () => close())
+    closingGo.addEventListener('click', confirmClose)
     keep.addEventListener('click', () => save(true))
     take.addEventListener('click', () => {
       if (!theirs) return
@@ -341,5 +425,5 @@
     return { open, close, isOpen: () => !panel.hidden, item: () => item }
   }
 
-  root.RftReading = { quote, pasteQuote, quoteLines, quotes, label, mount }
+  root.RftReading = { quote, pasteQuote, quoteLines, quotes, closingSays, label, mount }
 })(typeof globalThis !== 'undefined' ? globalThis : window)

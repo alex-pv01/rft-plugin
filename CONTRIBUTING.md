@@ -50,7 +50,7 @@ the last starts a session with the plugin loaded from this folder.
 - `hooks/lib/reading.ts`: an inbox item's reading note as the session reads it and writes its
   impression, what `rft_inbox` refuses of it and checks at closing; `server/rft_reading.py` the
   same file as the page writes the user's part. Both are held to one fixture,
-  `tests/fixtures/reading-note/`, whose `SCENARIOS.md` states the three cases step by step.
+  `tests/fixtures/reading-note/`, whose `SCENARIOS.md` states the four cases step by step.
 - `hooks/lib/tools.ts`: which tools sit in the prompt from the start, and which only report;
   `hooks/lib/shell.ts` the files a shell command writes (the guards' input); `hooks/lib/answers.ts` the subagents that
   answer threads; `hooks/lib/update.ts` `/rft-update` and the vault's format.

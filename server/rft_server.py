@@ -1558,8 +1558,9 @@ class Vault:
     def _inbox_answer(self, items: list[dict]) -> dict:
         """The inbox as the page shows it: its items, in the file's order; of each item that has a
         reading note, what the note holds (`notes`, by the item's key: whether the user's part
-        holds something, whether Claude's impression is there); and the read items whose
-        discussion found no chat to start in (`waiting`, by key)."""
+        holds something, whether Claude's impression is there, whether a close Claude asked for
+        waits for the user); and the read items whose discussion found no chat to start in
+        (`waiting`, by key)."""
         notes = {}
         for item in items:
             if item["key"] in notes:
@@ -1569,7 +1570,7 @@ class Vault:
             except (rft_reading.ReadingError, OSError):
                 continue
             if note:
-                notes[item["key"]] = {"mine": bool(note.mine), "impression": bool(note.impression)}
+                notes[item["key"]] = {"mine": bool(note.mine), "impression": bool(note.impression), "closing": bool(note.closing)}
         read = {i["key"] for i in items if i["read"]}
         with self._waiting_lock:
             self._waiting &= read
@@ -1890,32 +1891,47 @@ class Vault:
         name, note = rft_reading.find(read, key)
         return folder / name, note, held.get(name)
 
-    def _kept_dir(self) -> Path | None:
-        """The folder of the reading notes kept for discarded items, inside the reading notes';
-        None when either name is held by something else than a folder."""
+    def _kept_dir(self, sub: str = rft_reading.DISCARDED) -> Path | None:
+        """The folder of the reading notes kept for discarded items, or for processed ones
+        (`sub`), inside the reading notes'; None when either name is held by something else than
+        a folder."""
         folder = self._reading_dir()
         if folder is None:
             return None
-        path = folder / rft_reading.DISCARDED
+        path = folder / sub
         return None if path.is_symlink() or (path.exists() and not path.is_dir()) else path
 
-    def _keep_reading(self, key: str) -> None:
-        """Moves the reading note of a discarded item, as it is, to the folder of the kept ones
-        (docs/adr/0007), under the first name of its family that is free there. A note that
-        cannot be moved stays where it is: nothing is removed."""
+    def _keep_reading(self, key: str, sub: str = rft_reading.DISCARDED) -> str | None:
+        """Moves the reading note of an item that left the inbox to the folder of its kind, under
+        the first name of its family that is free there: a discarded item's as it is (docs/adr/0007),
+        a processed item's without a close that waited, which is answered (docs/adr/0009). Its
+        path in the vault, or None when it had none. A note that cannot be moved stays where it
+        is: nothing is removed."""
         try:
             path, note, _ = self._reading_at(key)
-            kept = self._kept_dir()
+            kept = self._kept_dir(sub)
             if not note or kept is None:
-                return
+                return None
             kept.mkdir(exist_ok=True)
             for n in range(rft_reading.TRIES):
                 to = kept / rft_reading.file_name(key, n)
-                if not to.exists() and not to.is_symlink():
+                if to.exists() or to.is_symlink():
+                    continue
+                if sub == rft_reading.PROCESSED and note.drop_closing():
+                    tmp = to.with_name(f".{to.name}.rft-tmp")
+                    try:
+                        tmp.write_bytes(note.text().encode("utf-8", errors="replace"))
+                        os.chmod(tmp, stat.S_IMODE(path.stat().st_mode))
+                        os.replace(tmp, to)
+                    finally:
+                        tmp.unlink(missing_ok=True)
+                    path.unlink()
+                else:
                     os.replace(path, to)
-                    return
+                return f"{rft_reading.DIR}/{sub}/{to.name}"
         except (rft_reading.ReadingError, OSError):
             pass
+        return None
 
     def _return_reading(self, key: str) -> None:
         """Moves the reading note kept for a discarded item back beside the others: the latest of
@@ -1949,8 +1965,9 @@ class Vault:
         """The reading note of an inbox item as the page shows it: the user's part (`text`,
         newlines as \n) and its version, which is of that part alone, so that an impression saved
         meanwhile is no change to it (None until the item has a note); Claude's impression
-        ({"date", "text"}), or None; and the item. 409 when no item of the inbox has the key: a
-        reading note is an inbox item's."""
+        ({"date", "text"}), or None; a close Claude asked for that waits for the user (`closing`,
+        as _closing_shown says it), or None; and the item. 409 when no item of the inbox has the
+        key: a reading note is an inbox item's."""
         item = self._inbox_item(key)
         if not item:
             return 409, {"error": "that item is no longer in the inbox"}
@@ -1960,7 +1977,64 @@ class Vault:
             return 422, {"error": str(e)}
         return 200, {"key": key, "item": item, "name": f"{rft_reading.DIR}/{path.name}", "text": note.mine if note else "",
                      "version": version_of(note.mine.encode("utf-8", errors="replace")) if note else None,
-                     "impression": note.impression if note else None}
+                     "impression": note.impression if note else None, "closing": self._closing_shown(note)}
+
+    def _closing_shown(self, note: rft_reading.Note | None) -> dict | None:
+        """A close Claude asked for and could not make, as the user is shown it before they
+        confirm it (docs/adr/0009): its outcome and the day Claude asked; the note the user's
+        quotes go into (`holds`); how many quotes their part has (`quotes`) and those that note
+        does not hold word for word (`missing`, each as its lines), as they are now, none when
+        that note is gone; the notes it names that the tree no longer has (`gone`). `ready`: it
+        can be confirmed. None when no close waits."""
+        if not note or not note.closing:
+            return None
+        ids = rft_reading.closing_ids(note.closing["outcome"])
+        named = list(dict.fromkeys(ids)) if ids else []
+        gone = [nid for nid in named if self.note_path(nid) is None]
+        text = ""
+        if ids and ids[1] not in gone:
+            try:
+                text = self.note_path(ids[1]).read_text(encoding="utf-8", errors="replace")
+            except OSError:
+                gone.append(ids[1])
+        return {**note.closing, "holds": ids[1] if ids else "", "quotes": len(rft_reading.quotes_of(note.mine)),
+                "missing": rft_reading.quotes_missing(note.mine, text) if ids and ids[1] not in gone else [], "gone": gone, "ready": bool(ids) and not gone}
+
+    def confirm_close(self, key: str) -> tuple[int, dict]:
+        """The user confirms the close Claude asked for and could not make, because quotes of
+        theirs are not in the note it names (docs/adr/0009): every item with the key leaves the
+        inbox for one line under Processed with that outcome, as Claude's close would have
+        written it, and the reading note is kept in Processed/ without the close's line, the
+        quotes that were left out in it. 409 when the item is gone, when no close waits, or when
+        a note the close names is no longer in the tree (Claude is then asked again, in the chat)."""
+        if not self._inbox_item(key):
+            return 409, {"error": "that item is no longer in the inbox"}
+        try:
+            note = self._reading_at(key)[1]
+        except rft_reading.ReadingError as e:
+            return 422, {"error": str(e)}
+        shown = self._closing_shown(note)
+        if not shown:
+            return 409, {"error": "no close waits for you on this item: Claude asks for one when it closes the item in the chat"}
+        if not shown["ready"]:
+            what = ", ".join(shown["gone"]) or shown["outcome"]
+            return 409, {"error": f"the close ({shown['outcome']}) names {what}, which the tree no longer has: ask Claude to close the item again"}
+        today = time.strftime("%Y-%m-%d")
+
+        def edit(box):
+            done = None
+            while box.nth(key, 0):  # a link typed twice is two items: both are closed, as Claude's close does
+                done = box.close(key, 0, shown["outcome"], today)
+            return (200, {"closed": done}) if done else (409, {"error": "that item is no longer in the inbox"})
+
+        status, answer = self._inbox_edit(edit)
+        if status != 200:
+            return status, answer
+        with self._write_lock:
+            answer["kept"] = self._keep_reading(key, rft_reading.PROCESSED)
+        answer["notes"].pop(key, None)
+        answer["left_out"] = len(shown["missing"])
+        return status, answer
 
     def write_reading(self, key: str, text: str, version: str | None, force: bool = False) -> tuple[int, dict]:
         """Writes the user's part of an item's reading note, and nothing else of the file: the
@@ -3511,7 +3585,10 @@ def make_handler(vault: Vault, web: Path, token: str | None = None, ask=ask_sess
             the session is asked to discuss the item: "asked", false when there is no chat, and
             the item is then among "waiting"); {"action": "process" | "discuss", "key", "nth"?}:
             the session asked to process the item, or to discuss a read one, in its chat
-            ({"asked", "item"}), 503 at once when there is no chat."""
+            ({"asked", "item"}), 503 at once when there is no chat; {"action": "close", "key"}:
+            the close Claude asked for and could not make confirmed by the user, every item with
+            the key under Processed and its reading note kept ({"closed", "kept", "left_out",
+            "items"}), 409 when none waits."""
             if self.path.startswith(NOTEBOOK_PREFIX):
                 return self._proxy()
             route = urlsplit(self.path).path
@@ -3611,13 +3688,18 @@ def make_handler(vault: Vault, web: Path, token: str | None = None, ask=ask_sess
                     if not isinstance(key, str) or not key or len(key) > MAX_INBOX_LINK or type(nth) is not int or nth < 0:
                         return self._json(400, {"error": 'expected {"action": "process" | "discuss", "key": the item\'s key, "nth"?: which of them}'})
                     return self._json(*vault.process_inbox(key, nth, ask, discuss=action == "discuss", agent=req.get("agent")))
+                if action == "close":
+                    key = req.get("key")
+                    if not isinstance(key, str) or not key or len(key) > MAX_INBOX_LINK:
+                        return self._json(400, {"error": 'expected {"action": "close", "key": the item\'s key}'})
+                    return self._json(*vault.confirm_close(key))
                 if action == "cancel":
                     key, nth = req.get("key"), req.get("nth", 0)
                     if not isinstance(key, str) or not key or len(key) > MAX_INBOX_LINK or type(nth) is not int or nth < 0:
                         return self._json(400, {"error": 'expected {"action": "cancel", "key": the item\'s key, "nth"?: which of them}'})
                     return self._json(*vault.cancel_process(key, nth))
                 if action != "add":
-                    return self._json(400, {"error": 'expected "action": "add", "priority", "why", "read", "discard", "process", "discuss" or "cancel"'})
+                    return self._json(400, {"error": 'expected "action": "add", "priority", "why", "read", "discard", "close", "process", "discuss" or "cancel"'})
                 link, why = req.get("link"), req.get("why", "")
                 if not isinstance(link, str) or not isinstance(why, str) or len(link) > MAX_INBOX_LINK or len(why) > MAX_INBOX_WHY:
                     return self._json(400, {"error": 'expected {"link": a URL, an arXiv id or a DOI, "why"?: one line}'})

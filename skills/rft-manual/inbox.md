@@ -31,7 +31,7 @@ A part of the rft manual (the `rft-manual` skill is its core, with the index of 
   than `rft_next`'s line unless the user asks.
 - **The file** is the user's to edit in Obsidian: one list line per item, `- [Title](link) — why
   · high · added 2026-11-16`, and the processed items under `## Processed`. Add through
-  `rft_inbox`, not by hand: it checks for duplicates and keeps the rest of the file as it is.
+  `rft_inbox`, not by hand: it checks for duplicates.
 - The user has `/rft-inbox` (prints the inbox) and `/rft-inbox <link> [reading priority] [why]`
   (saves a link), and the inbox's panel in the tree view, beside the scratchpad's. Each item's
   row there opens its reading note, carries the read mark, and has one button: **Process**
@@ -82,9 +82,10 @@ ends with the outcome. One item at a time.
    - their **own lines** you may rephrase, but propose the wording in the chat first and write
      it only once they accept: into the reference's **Relevance**, or into the direction.
 4. **Close the item** with `rft_inbox {link, outcome, ...}`. It leaves the inbox for one line
-   under `## Processed`, with the date and what it became, and its reading note is removed. A
+   under `## Processed`, with the date and what it became, and its reading note is kept apart. A
    note that is missing or of another kind is refused, and so is a close while a quote of the
-   user's is not in the note word for word; nothing is closed then.
+   user's is not in the note word for word. If the user chose to leave quotes out, that close
+   waits for them to confirm in the item's reading note: say so; never drop a quote yourself.
 
 An item whose user's part is empty needs no mark: if the user picks an outcome right after
 the brief, write it and close. While their part holds something, an outcome that writes to
@@ -101,5 +102,4 @@ kept (`## Discarded`, `Reading notes/Discarded/`), closed to you. Only the user 
 | `later` | nothing: it stays, with its brief, its reading note and its read mark | none needed (`outcome: "later"` closes nothing) |
 
 A note made from an item gets **no priority**, and none suggested because the item had a reading
-priority: the two are different things. The notes follow the core's rules as any other (a
-reference is written from what was read; parent, summary, tags).
+priority: the two are different things.

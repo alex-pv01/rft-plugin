@@ -874,7 +874,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual(f.read_text(), "# Mixup at scale\n<https://arxiv.org/abs/2406.01234>\n\n## My reading\n\n> a quote\n\nmine\n")
         status, got = self.reading(key)
         self.assertEqual((got["text"], got["version"]), ("> a quote\n\nmine", res["version"]))
-        self.assertEqual(json.loads(self.get("/api/inbox")[2])["notes"], {key: {"mine": True, "impression": False}})
+        self.assertEqual(json.loads(self.get("/api/inbox")[2])["notes"], {key: {"mine": True, "impression": False, "closing": False}})
         # an item with no title is headed by what the list calls it
         self.assertEqual(self.write_reading({"key": "https://b.org/y", "text": "x", "version": None})[0], 200)
         self.assertEqual((folder / "b.org-y.md").read_text(), "# b.org/y\n<https://b.org/y>\n\n## My reading\n\nx\n")
@@ -1021,7 +1021,7 @@ class ServerTest(unittest.TestCase):
         self.assertEqual((status, got["discarded"]["discarded"], [i["key"] for i in got["items"]], files()), (200, today, ["https://b.org/y", key], ["arxiv-2406.01234.md", "b.org-y.md"]))
         # the last item of the link: the note moves to the kept ones, byte for byte (a page from before this still sends confirm)
         status, got = self.write("POST", "/api/inbox", {"action": "discard", "key": key, "confirm": True})
-        self.assertEqual((status, kept.read_text(), got["notes"], files()), (200, mine, {"https://b.org/y": {"mine": False, "impression": True}}, ["Discarded/arxiv-2406.01234.md", "b.org-y.md"]))
+        self.assertEqual((status, kept.read_text(), got["notes"], files()), (200, mine, {"https://b.org/y": {"mine": False, "impression": True, "closing": False}}, ["Discarded/arxiv-2406.01234.md", "b.org-y.md"]))
         # the reading note of a discarded item is not the page's to show or to write
         self.assertEqual(self.reading(key)[0], 409)
         self.assertEqual(self.write_reading({"key": key, "text": "x", "version": None})[0], 409)
@@ -1034,7 +1034,7 @@ class ServerTest(unittest.TestCase):
         asked = self.arxiv(lambda aid: "A title looked up")
         status, got = self.add_inbox("2406.01234")
         self.assertEqual((got["item"]["title"], asked), ("", []))
-        self.assertEqual((status, got["item"]["why"], got["notes"], f.read_text(), files()), (200, "again", {key: {"mine": True, "impression": False}}, mine, ["Discarded/b.org-y.md", "arxiv-2406.01234.md"]))
+        self.assertEqual((status, got["item"]["why"], got["notes"], f.read_text(), files()), (200, "again", {key: {"mine": True, "impression": False, "closing": False}}, mine, ["Discarded/b.org-y.md", "arxiv-2406.01234.md"]))
         # discarded again while a kept note has its name: it takes the next name, and none is written over
         kept.write_text(head + "\n## My reading\n\nan older one\n")
         self.assertEqual(self.change_inbox("discard", key)[0], 200)
@@ -1045,14 +1045,58 @@ class ServerTest(unittest.TestCase):
         self.assertEqual((f.read_text(), files()), (mine, ["Discarded/arxiv-2406.01234.md", "Discarded/b.org-y.md", "arxiv-2406.01234.md"]))
         self.assertEqual(p.read_text().count(f"  - discarded {today}\n"), 2)
 
+    def test_a_close_that_waits_is_shown_in_the_reading_note_and_confirmed_by_the_user(self):
+        today = time.strftime("%Y-%m-%d")
+        head = "# Mixup at scale\n<https://arxiv.org/abs/2406.01234>\n"
+        part = "\n## My reading\n\n> kept\n\n> left out\n\nmine\n"
+        waiting = lambda outcome: f"{head}Close to confirm: \u2192 {outcome} (asked 2026-12-01)\n{part}"  # noqa: E731
+        refs = self.vault / "references"
+        refs.mkdir(exist_ok=True)
+        self.addCleanup(shutil.rmtree, refs, True)
+        (refs / "R02 Mixup at scale.md").write_text(note("R02", "reference", "done", "D01 Next idea", "Mixup at scale") + "\n## Quotes\n\n> kept\n")
+        inbox = self.MIXUP + "- https://b.org/y\n- 2406.01234 \u2014 again\n"
+        p, folder = self.fresh_reading(inbox, {"arxiv-2406.01234.md": head + part})
+        key, f, kept = "arxiv:2406.01234", folder / "arxiv-2406.01234.md", folder / "Processed" / "arxiv-2406.01234.md"
+        # no close waits: nothing shown, nothing to confirm
+        self.assertIsNone(self.reading(key)[1]["closing"])
+        self.assertEqual(self.write("POST", "/api/inbox", {"action": "close", "key": key}), (409, {"error": "no close waits for you on this item: Claude asks for one when it closes the item in the chat"}))
+        # Claude's close was refused for the quote left out: the page shows it, with what R02 does not hold, as it is now
+        f.write_text(waiting("R02"))
+        status, got = self.reading(key)
+        self.assertEqual((status, got["text"], got["closing"]), (200, "> kept\n\n> left out\n\nmine", {
+            "outcome": "\u2192 R02", "date": "2026-12-01", "holds": "R02", "quotes": 2, "missing": [["left out"]], "gone": [], "ready": True}))
+        self.assertEqual(json.loads(self.get("/api/inbox")[2])["notes"][key], {"mine": True, "impression": False, "closing": True})
+        # a direction: the quotes are looked for in the reference it cites
+        f.write_text(waiting("D01, citing R02"))
+        self.assertEqual(self.reading(key)[1]["closing"]["holds"], "R02")
+        # a note it names is gone: shown so, and not confirmed
+        f.write_text(waiting("R09"))
+        self.assertEqual({k: v for k, v in self.reading(key)[1]["closing"].items() if k in ("gone", "ready", "missing")}, {"gone": ["R09"], "ready": False, "missing": []})
+        before = p.read_text()
+        status, got = self.write("POST", "/api/inbox", {"action": "close", "key": key})
+        self.assertEqual((status, got["error"], p.read_text(), f.read_text()), (409, "the close (\u2192 R09) names R09, which the tree no longer has: ask Claude to close the item again", before, waiting("R09")))
+        # confirmed: the link typed twice leaves the inbox twice, and the note is kept without the close's line, the quote left out in it
+        f.write_text(waiting("R02"))
+        status, got = self.write("POST", "/api/inbox", {"action": "close", "key": key})
+        self.assertEqual((status, got["closed"], got["kept"], got["left_out"], [i["key"] for i in got["items"]]),
+                         (200, {"date": today, "key": key, "title": "", "outcome": "R02"}, "Reading notes/Processed/arxiv-2406.01234.md", 1, ["https://b.org/y"]))
+        self.assertEqual(p.read_text().split("## Processed")[1].count(" \u2192 R02\n"), 2)
+        self.assertEqual((f.exists(), kept.read_text()), (False, head + part))
+        self.assertNotIn(key, got["notes"])
+        # gone from the inbox: nothing more to show or confirm
+        self.assertEqual(self.reading(key)[0], 409)
+        self.assertEqual(self.write("POST", "/api/inbox", {"action": "close", "key": key})[0], 409)
+        self.assertEqual(self.write("POST", "/api/inbox", {"action": "close"})[0], 400)
+
     def test_reading_note_cases_step_by_step_the_users_side(self):
-        """Cases A, B and C of tests/fixtures/reading-note (scenarios.json; SCENARIOS.md says them in
+        """Cases A to D of tests/fixtures/reading-note (scenarios.json; SCENARIOS.md says them in
         words): every step of the user's, run against the files the step before it left, answers
         what the fixture says and leaves the files it says, and no other. Claude's steps are run by
-        tests/reading.test.ts against the same file."""
+        tests/reading.test.ts against the same file. The notes of the tree the steps before wrote
+        are in the vault while it runs (a close the user confirms names one)."""
         today = time.strftime("%Y-%m-%d")
         scenarios = json.loads((Path(__file__).resolve().parent / "fixtures" / "reading-note" / "scenarios.json").read_text(encoding="utf-8"))
-        self.assertEqual(list(scenarios), ["A", "B", "C"])
+        self.assertEqual(list(scenarios), ["A", "B", "C", "D"])
         ran = 0
         for name, scenario in scenarios.items():
             states: list[dict] = []  # the files after each step
@@ -1067,6 +1111,13 @@ class ServerTest(unittest.TestCase):
                 def vault_of(files):
                     return {path: text for path, text in files.items() if path == "Inbox.md" or path.startswith("Reading notes/")}
                 p, folder = self.fresh_reading(before["Inbox.md"], {path[len("Reading notes/"):]: text for path, text in vault_of(before).items() if path != "Inbox.md"})
+                for path, text in before.items():
+                    if path not in vault_of(before):
+                        if not (self.vault / path).parent.exists():
+                            (self.vault / path).parent.mkdir(parents=True)
+                            self.addCleanup(shutil.rmtree, (self.vault / path).parent, True)
+                        (self.vault / path).write_text(text, encoding="utf-8")
+                        self.addCleanup((self.vault / path).unlink, missing_ok=True)
                 if step.get("chat") is False:
                     relay = rft_server.Relay()
                     self.session(lambda request, relay=relay: relay.ask("RFT_DISCUSS", request))
@@ -1087,7 +1138,7 @@ class ServerTest(unittest.TestCase):
                     now.update({f"Reading notes/{f.relative_to(folder).as_posix()}": f.read_text(encoding="utf-8") for f in folder.rglob("*") if f.is_file()})
                 self.assertEqual(now, vault_of(after), f"{name}{n}")
                 ran += 1
-        self.assertEqual(ran, 7)
+        self.assertEqual(ran, 9)
 
     # ------------------------------------------------------------ comments, suggestions, lock
 

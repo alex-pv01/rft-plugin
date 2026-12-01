@@ -5,7 +5,7 @@
 import { describe, expect, mock, test } from 'claude-code/testing'
 
 import { ANSWER_LIMIT } from '../hooks/lib/fit'
-import { IMPRESSION_CHARS, IMPRESSION_PARTS, ReadingError, fileName, findNote, impressionLines, linesOf, nameOf, newNote, noteText, quotesMissing, quotesOf, readNote, withImpression } from '../hooks/lib/reading'
+import { IMPRESSION_CHARS, IMPRESSION_PARTS, ReadingError, fileName, findNote, impressionLines, linesOf, nameOf, newNote, noteText, quotesMissing, quotesOf, readNote, withClosing, withImpression, withoutClosing } from '../hooks/lib/reading'
 import type { Io } from '../hooks/lib/vault'
 import { today } from '../hooks/lib/ops'
 import { CASES, SCENARIOS } from './fixtures/reading-note'
@@ -65,6 +65,29 @@ describe('reading note: the file', () => {
       const note = readNote(c.want!)
       expect({ name: c.name, mine: note.mine }).toEqual({ name: c.name, mine: linesOf(c.mine).join('\n') })
       if (c.text !== null) expect({ name: c.name, impression: note.impression }).toEqual({ name: c.name, impression: readNote(c.text).impression })
+    }
+  })
+
+  test('a close that waits, case by case: read from the head, written there, and taken away with nothing else moved', () => {
+    type Read = { name: string; text: string; key: string | null; mine: string; closing: object | null; dropped: string }
+    for (const c of CASES.closing as Read[]) {
+      const note = readNote(c.text)
+      expect({ name: c.name, key: note.key, mine: note.mine, closing: note.closing }).toEqual({ name: c.name, key: c.key, mine: c.mine, closing: c.closing })
+      const gone = withoutClosing(note)
+      expect({ name: c.name, text: noteText(gone) }).toEqual({ name: c.name, text: c.dropped })
+      expect({ name: c.name, key: gone.key, mine: gone.mine, impression: gone.impression, closing: gone.closing }).toEqual({ name: c.name, key: c.key, mine: c.mine, impression: note.impression, closing: readNote(c.dropped).closing })
+    }
+    type Write = { name: string; text: string; outcome: string; today: string; want: string }
+    for (const c of CASES.closes as Write[]) {
+      const note = readNote(c.text)
+      const done = withClosing(note, c.outcome, c.today)
+      expect({ name: c.name, text: noteText(done) }).toEqual({ name: c.name, text: c.want })
+      expect({ name: c.name, closing: done.closing, mine: done.mine, key: done.key }).toEqual({ name: c.name, closing: { outcome: c.outcome, date: c.today }, mine: note.mine, key: note.key })
+      // written again, the same file; taken away, the file it was
+      expect(noteText(withClosing(done, c.outcome, c.today))).toBe(c.want)
+      if (!note.closing) expect({ name: c.name, text: noteText(withoutClosing(done)) }).toEqual({ name: c.name, text: c.text })
+      // an impression saved after it leaves it where it is
+      expect(withImpression(done, impressionLines(IMPRESSION_PARTS.map(p => `### ${p}\n\nx`).join('\n\n')), c.today).closing).toEqual(done.closing)
     }
   })
 
@@ -234,24 +257,46 @@ describe('reading note: in a session', () => {
     expect(await tool($, { link, reading: true, from: 999999 })).toMatch(/^The reading note of Mixup at scale \(https:\/\/arxiv\.org\/abs\/2406\.01234\) has \d+ characters, so nothing of it starts at 999999\. rft_inbox \{link, reading: true\} gives it from its start\.$/)
   })
 
-  test('closing: an outcome that writes to the tree waits for the read mark and for the quotes word for word; the reading note goes with the item', async ($, on) => {
+  test('closing: an outcome that writes to the tree waits for the read mark and for the quotes word for word, or for the user; the reading note is kept with the item', async ($, on) => {
     const w = await session($, on, { [INBOX]: `${LINE}\n${OTHER}\n`, [NOTE]: `${HEAD}\n## My reading\n\n${MINE}\n`, [R02]: reference('> the gain vanishes under 1k images') })
-    const before = w.fs.read(INBOX)
-    // not marked as read: Claude has not seen what the part holds
+    const before = w.fs.read(INBOX), mine = w.fs.read(NOTE)
+    // not marked as read: Claude has not seen what the part holds, and nothing waits
     expect(await tool($, { link, outcome: 'reference', note: 'R02' })).toBe("Not closed: the user's part of the reading note of Mixup at scale (https://arxiv.org/abs/2406.01234) holds something you have not seen, and the outcome reference carries their quotes into the tree. Ask the user to mark the item as read (on its row in the tree view): the discussion starts from there.")
-    expect(w.fs.read(INBOX)).toBe(before)
-    // marked as read (by the user: the file is theirs), and the note paraphrases the quote
+    expect([w.fs.read(INBOX), w.fs.read(NOTE)]).toEqual([before, mine])
+    // marked as read (by the user: the file is theirs); a note of another kind is refused, and nothing waits
     w.fs.write(INBOX, `${LINE} · read 2026-11-24\n${OTHER}\n`)
-    expect(await tool($, { link, outcome: 'reference', note: 'R02' })).toBe(`Not closed: 1 of the user's 1 quote is not in R02 word for word, as quote lines (>). The first missing:\n${QUOTE}\nPut it in R02 as the user wrote it, then close the item.`)
-    expect(w.fs.exists(NOTE)).toBe(true)
-    // a missing note is still said first, as before
     expect(await tool($, { link, outcome: 'reference', note: 'R09' })).toContain('Not closed: there is no note R09.')
-    // word for word: closed, and the reading note is removed
+    expect(await tool($, { link, outcome: 'reference', note: 'D01' })).toBe('Not closed: D01 is a direction, not a reference.')
+    expect(w.fs.read(NOTE)).toBe(mine)
+    // the note paraphrases the quote: refused, and the close waits in the reading note's head for the user
+    expect(await tool($, { link, outcome: 'reference', note: 'R02' })).toBe(`Not closed: 1 of the user's 1 quote is not in R02 word for word, as quote lines (>). The first missing:\n${QUOTE}\nPut it in R02 as the user wrote it, then close the item. `
+      + "If the user chose to leave it out, it stays out: this close (→ R02) now waits for them in the item's reading note, where they confirm it themselves in the tree view. Tell them so.")
+    const waiting = `${HEAD}Close to confirm: → R02 (asked ${today()})\n\n## My reading\n\n${MINE}\n`
+    expect([w.fs.read(INBOX), w.fs.read(NOTE)]).toEqual([`${LINE} · read 2026-11-24\n${OTHER}\n`, waiting])
+    // the user's part is given as before, with nothing of the close in it
+    expect(await tool($, { link, reading: true })).not.toContain('Close to confirm')
+    // word for word: closed, and the reading note is kept apart, without the close that waited
     w.fs.write(R02, reference(QUOTE))
     const closed = await tool($, { link, outcome: 'reference', note: 'R02' })
-    expect(closed).toMatch(/^Closed: Mixup at scale \(https:\/\/arxiv\.org\/abs\/2406\.01234\) → R02\. It is under Processed in Inbox\.md, dated \S+\. Inbox: 1 item\. Its reading note \(Reading notes\/arxiv-2406\.01234\.md\) is removed: the user's quotes are in R02\.$/)
-    expect(w.fs.exists(NOTE)).toBe(false)
+    expect(closed).toMatch(/^Closed: Mixup at scale \(https:\/\/arxiv\.org\/abs\/2406\.01234\) → R02\. It is under Processed in Inbox\.md, dated \S+\. Inbox: 1 item\. Its reading note is kept, apart from the inbox \(Reading notes\/Processed\/arxiv-2406\.01234\.md\): the user's quotes are in R02\.$/)
+    expect([w.fs.exists(NOTE), w.fs.read('vault/Reading notes/Processed/arxiv-2406.01234.md')]).toEqual([false, mine])
     expect(w.fs.read(R02)).toBe(reference(QUOTE))
+  })
+
+  test('a second refused close takes the place of the one that waited; a close for later leaves it', async ($, on) => {
+    const lit = 'vault/references/R03 Literature on mixup.md'
+    const literature = note('R03', 'reference', 'done', D01, 'Literature on mixup').replace('tags: [demo, reference, done]', 'tags: [demo, reference, literature, done]')
+      .replace('## Idea\nText of R03.', '## Papers\n### 2024 Doe — Mixup at scale\nhttps://arxiv.org/abs/2406.01234\n')
+    const w = await session($, on, { [INBOX]: `${LINE} · read 2026-11-24\n`, [NOTE]: `${HEAD}\n## My reading\n\n${MINE}\n`, [R02]: reference('none'), [lit]: literature })
+    await tool($, { link, outcome: 'reference', note: 'R02' })
+    expect(await tool($, { link, outcome: 'literature entry', note: 'R03' })).toContain('this close (→ R03 (literature entry)) now waits for them')
+    const waiting = `${HEAD}Close to confirm: → R03 (literature entry) (asked ${today()})\n\n## My reading\n\n${MINE}\n`
+    expect(w.fs.read(NOTE)).toBe(waiting)
+    expect(await tool($, { link, outcome: 'later' })).toContain('Left in the inbox for later')
+    expect(w.fs.read(NOTE)).toBe(waiting)
+    // a discard keeps the note as it is, the close that waited with it (docs/adr/0007)
+    await tool($, { link, outcome: 'discard', reason: 'not now' })
+    expect(w.fs.read('vault/Reading notes/Discarded/arxiv-2406.01234.md')).toBe(waiting)
   })
 
   test('a direction is checked against the reference it cites, a literature entry against the literature note', async ($, on) => {
@@ -260,10 +305,13 @@ describe('reading note: in a session', () => {
       .replace('## Idea\nText of R03.', `## Papers\n### 2024 Doe — Mixup at scale\nhttps://arxiv.org/abs/2406.01234\n\n${quotes}`)
     const w = await session($, on, { [INBOX]: `${LINE} · read 2026-11-24\n`, [NOTE]: `${HEAD}\n## My reading\n\n${MINE}\n`, [R02]: reference('none'), [lit]: literature('') })
     expect(await tool($, { link, outcome: 'direction', note: 'D01', cites: 'R02' })).toContain("Not closed: 1 of the user's 1 quote is not in R02 word for word")
+    expect(w.fs.read(NOTE)).toContain('Close to confirm: → D01, citing R02 (asked ')
     expect(await tool($, { link, outcome: 'literature entry', note: 'R03' })).toContain("Not closed: 1 of the user's 1 quote is not in R03 word for word")
     w.fs.write(lit, literature(`  ${QUOTE}`))
-    expect(await tool($, { link, outcome: 'literature entry', note: 'R03' })).toMatch(/→ R03 \(literature entry\)\..*Its reading note \(Reading notes\/arxiv-2406\.01234\.md\) is removed: the user's quotes are in R03\.$/)
+    expect(await tool($, { link, outcome: 'literature entry', note: 'R03' })).toMatch(/→ R03 \(literature entry\)\..*Its reading note is kept, apart from the inbox \(Reading notes\/Processed\/arxiv-2406\.01234\.md\): the user's quotes are in R03\.$/)
     expect(w.fs.exists(NOTE)).toBe(false)
+    // the close that waited for the user (the last refusal's) is answered: the kept note is the user's file without it
+    expect(w.fs.read('vault/Reading notes/Processed/arxiv-2406.01234.md')).toBe(`${HEAD}\n## My reading\n\n${MINE}\n`)
   })
 
   test('a discard keeps the reading note whatever it holds, asks nothing, and the note comes back with the item; an empty part needs no mark for another outcome', async ($, on) => {
@@ -296,8 +344,9 @@ describe('reading note: in a session', () => {
     expect([w.fs.read('vault/Reading notes/Discarded/arxiv-2406.01234-2.md'), w.fs.read(KEPT)]).toEqual([mine, `${HEAD}\n## My reading\n\nan older one\n`])
     expect(w.fs.exists(NOTE)).toBe(false)
     // a note with Claude's impression alone: the inbox's short path still closes, unread and unasked
-    expect(await tool($, { link: 'https://example.org/blog/post', outcome: 'reference', note: 'R02' })).toMatch(/^Closed: https:\/\/example\.org\/blog\/post → R02\..* Its reading note \(Reading notes\/example\.org-blog-post\.md\) is removed\.$/)
-    expect(w.fs.exists(blog)).toBe(false)
+    const impOnly = w.fs.read(blog)
+    expect(await tool($, { link: 'https://example.org/blog/post', outcome: 'reference', note: 'R02' })).toMatch(/^Closed: https:\/\/example\.org\/blog\/post → R02\..* Its reading note is kept, apart from the inbox \(Reading notes\/Processed\/example\.org-blog-post\.md\)\.$/)
+    expect([w.fs.exists(blog), w.fs.read('vault/Reading notes/Processed/example.org-blog-post.md')]).toEqual([false, impOnly])
   })
 
   test('a read item discarded and brought back is still read: its note is as it was and its impression stays frozen', async ($, on) => {
@@ -312,16 +361,16 @@ describe('reading note: in a session', () => {
   })
 })
 
-// Cases A, B and C of tests/fixtures/reading-note (scenarios.json; SCENARIOS.md says them in
+// Cases A to D of tests/fixtures/reading-note (scenarios.json; SCENARIOS.md says them in
 // words): every step of Claude's, run against the files the step before it left, answers what the
 // fixture says and leaves the files it says, and no other. The user's steps are run by
 // tests/test_server.py against the same file.
-describe('reading note: the three cases, step by step (Claude\'s side)', () => {
+describe('reading note: the four cases, step by step (Claude\'s side)', () => {
   type Step = { who: string; does: string; after?: number; tool?: Record<string, unknown>; says?: string[]; never?: string[]; files?: Record<string, string | null> }
   const scenarios = SCENARIOS as unknown as Record<string, { title: string; steps: Step[] }>
 
-  test('the fixture has the three cases, each with steps of both', () => {
-    expect(Object.keys(scenarios)).toEqual(['A', 'B', 'C'])
+  test('the fixture has the four cases, each with steps of both', () => {
+    expect(Object.keys(scenarios)).toEqual(['A', 'B', 'C', 'D'])
     for (const s of Object.values(scenarios)) expect(new Set(s.steps.map(x => x.who))).toEqual(new Set(['given', 'user', 'claude']))
   })
 

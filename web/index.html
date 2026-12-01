@@ -187,6 +187,14 @@
       <span id="reading-count" class="muted"></span>
       <button id="reading-quote" type="button" aria-pressed="false" disabled title="Paste as quote: the text you copied goes in as a quote (lines after >). With lines selected, they become the quote">Paste as quote</button>
     </div>
+    <!-- a close Claude asked for and could not make, for quotes left out: the user confirms it here -->
+    <div id="reading-closing" hidden role="region" aria-label="A close that waits for you">
+      <div class="reading-closing-row">
+        <span id="reading-closing-text"></span>
+        <button id="reading-closing-go" type="button" class="primary">Close it</button>
+      </div>
+      <pre id="reading-closing-left" hidden></pre>
+    </div>
     <textarea id="reading-text" aria-label="Your part of the reading note, in markdown" readonly
       placeholder="Quotes from it and lines of your own, saved as you type.&#10;&#10;> a quote is a line after >&#10;&#10;Claude does not see this until you mark the item as read."></textarea>
     <details id="reading-imp" hidden>

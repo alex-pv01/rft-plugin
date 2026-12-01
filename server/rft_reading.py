@@ -26,7 +26,15 @@ read (docs/adr/0004).
 
 A discarded item keeps its reading note (docs/adr/0007): the file moves, as it is, to a folder
 inside the reading notes' (Reading notes/Discarded/), and comes back with the item when the user
-brings it back. Nothing shows what a note holds while it is there.
+brings it back. A processed item keeps its own too, in Reading notes/Processed/ (docs/adr/0009).
+Nothing shows what a note holds while it is in either.
+
+A close Claude cannot make because quotes of the user's are not in the note it names waits in the
+note's head, for the user to confirm on the page (docs/adr/0009), as one line the plugin writes:
+
+    Close to confirm: → R02 (asked 2026-12-01)
+
+The page's confirm closes the item with that outcome, and the note goes to Processed/ without it.
 
 hooks/lib/reading.ts reads the same file the same way, pattern for pattern, and
 tests/fixtures/reading-note holds both to one list of cases. As in rft_inbox.py, nothing is left to
@@ -39,6 +47,7 @@ from rft_inbox import rx
 
 DIR = "Reading notes"
 DISCARDED = "Discarded"  # inside it: the reading notes of the discarded items, kept as they were
+PROCESSED = "Processed"  # inside it: those of the processed items, kept as they were but for a close that waited
 MINE_HEAD = "## My reading"
 IMPRESSION_HEAD = "## Claude's impression"
 MINE = rx(r"^##[ \t]+my[ \t]+reading[ \t]*\Z", True)
@@ -52,6 +61,11 @@ TRAIL = rx(r"[ \t]+\Z")
 SAYS = ("An impression has five parts, each under its heading and in this order: " + ", ".join(f"### {p}" for p in PARTS)
         + " (what the item claims; how it gets there; its key results, with their numbers and where they are in the item; "
         "its bearing on notes of the tree, named by id; what it leaves open)")
+# a close that waits for the user, in the head: the processed line's outcome, and the day Claude asked
+CLOSING = rx(r"^close[ \t]+to[ \t]+confirm[ \t]*:[ \t]*(→.*?)[ \t]*\(asked[ \t]+([0-9]{4}-[0-9]{2}-[0-9]{2})\)[ \t]*\Z", True)
+# the notes a close's outcome names: the note it became, and the reference a direction cites
+OUTCOME_IDS = rx(r"^→[ \t]*([A-Za-z]+[0-9]+)(?:[ \t]*,[ \t]*citing[ \t]+([A-Za-z]+[0-9]+))?")
+QUOTE = rx(r"^[ \t]*>[ \t]?(.*)\Z")
 BLANK = rx(r"^[ \t]*\Z")
 SCHEME = rx(r"^https?://", True)
 UNSAFE = rx(r"[^A-Za-z0-9._-]+")
@@ -96,7 +110,8 @@ def lines_of(text: str) -> list[str]:
 class Note:
     """The file as read: its lines, as they are, and what they hold. `key`: the item it is of, by
     the first link of its head; `mine`: the user's part; `impression`: Claude's ({"date", "text"}),
-    or None when it has none."""
+    or None when it has none; `closing`: a close that waits for the user ({"outcome", "date"}), or
+    None."""
 
     def __init__(self, text: str):
         raw = text.split("\n")
@@ -118,12 +133,16 @@ class Note:
         imp = next((n for n in range(len(self.lines) - 1, -1, -1) if IMPRESSION.match(self.lines[n])), None)
         stop = len(self.lines) if imp is None else imp
         mine = next((n for n in range(stop) if MINE.match(self.lines[n])), None)
+        head = stop if mine is None else mine
         self.key = None
-        for line in self.lines[:stop if mine is None else mine]:
+        for line in self.lines[:head]:
             got = rft_inbox.link_at(rft_inbox.strip(line))
             if got:
                 self.key = got[0]
                 break
+        close = next((n for n in range(head) if CLOSING.match(self.lines[n])), None)
+        c = None if close is None else CLOSING.match(self.lines[close])
+        self.closing = {"outcome": c.group(1), "date": c.group(2)} if c else None
         self.mine = "" if mine is None else "\n".join(lines_of("\n".join(self.lines[mine + 1:stop])))
         self.impression = None
         if imp is not None:
@@ -131,7 +150,7 @@ class Note:
             self.impression = {"date": head.group(2) or "", "text": "\n".join(lines_of("\n".join(self.lines[imp + 1:])))}
             if head.group(1).lower() != "claude":
                 self.impression["by"] = head.group(1)  # another agent's, by its name
-        self._at = (mine, imp)
+        self._at = (mine, imp, close)
 
     def text(self) -> str:
         """The file again: as it was read, when nothing changed."""
@@ -152,7 +171,7 @@ class Note:
         file's end. The user's part and every line before it stay as they were. As withImpression
         in hooks/lib/reading.ts."""
         block = [f"## {by}'s impression ({today})", "", *impression, ""]
-        mine, imp = self._at
+        mine, imp, _ = self._at
         if imp is not None:
             self._splice(imp, len(self.lines), block)
             return
@@ -171,7 +190,7 @@ class Note:
         new = lines_of(text)
         if any(IMPRESSION.match(line) for line in new):
             raise ReadingError(f'a line of your part reads as the heading of Claude\'s part, or of another agent\'s (as "{IMPRESSION_HEAD}"): write it another way')
-        mine, imp = self._at
+        mine, imp, _ = self._at
         if "\n".join(new) == self.mine and (mine is not None or not new):
             return False
         stop = len(self.lines) if imp is None else imp
@@ -184,6 +203,53 @@ class Note:
             at -= 1
         self._splice(at, stop, ([""] if at > 0 else []) + block)
         return True
+
+
+    def drop_closing(self) -> bool:
+        """Takes away the close that waited: its line goes, and a blank line with it where that
+        would leave the file starting with one, or two in a row. False, and nothing changed, when
+        the note had none. As withoutClosing in hooks/lib/reading.ts."""
+        close = self._at[2]
+        if close is None:
+            return False
+
+        def blank(n: int) -> bool:
+            return n < len(self.lines) and bool(BLANK.match(self.lines[n]))
+
+        extra = 1 if blank(close + 1) and (close == 0 or blank(close - 1)) else 0
+        self._splice(close, close + 1 + extra, [])
+        return True
+
+
+def closing_ids(outcome: str) -> tuple[str, str] | None:
+    """The notes a close's outcome names: (the note the item became, the note the user's quotes go
+    into: the same, or the reference a direction cites). None when the outcome names none."""
+    m = OUTCOME_IDS.match(outcome or "")
+    return (m.group(1), m.group(2) or m.group(1)) if m else None
+
+
+def quotes_of(text: str) -> list[list[str]]:
+    """The quotes of a text: each run of lines that start with `>`, as its lines without the mark
+    (and the one space after it). A run of blank quote lines alone is none. As quotesOf in
+    hooks/lib/reading.ts."""
+    out: list[list[str]] = []
+    run: list[str] = []
+    for line in [*text.replace("\r\n", "\n").split("\n"), None]:
+        m = QUOTE.match(line) if line is not None else None
+        if m:
+            run.append(TRAIL.sub("", m.group(1)))
+            continue
+        kept = lines_of("\n".join(run))
+        if kept:
+            out.append(kept)
+        run = []
+    return out
+
+
+def quotes_missing(mine: str, text: str) -> list[list[str]]:
+    """The quotes of `mine` that `text` does not hold word for word, as a quote of its own lines."""
+    held = ["\n" + "\n".join(q) + "\n" for q in quotes_of(text)]
+    return [q for q in quotes_of(mine) if not any("\n" + "\n".join(q) + "\n" in h for h in held)]
 
 
 def impression_lines(text: str) -> list[str]:

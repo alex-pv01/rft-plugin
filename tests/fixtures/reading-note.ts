@@ -662,6 +662,138 @@ export const CASES = {
    "note": "",
    "missing": []
   }
+ ],
+ "closing": [
+  {
+   "name": "under the head's link, before the user's part",
+   "text": "# Mixup at scale\n<https://arxiv.org/abs/2406.01234>\nClose to confirm: \u2192 R02 (asked 2026-12-01)\n\n## My reading\n\n> The gain vanishes below 1k images (Sec. 4.2)\n\nSame subset sizes as E05?\n\n## Claude's impression (2026-11-24)\n\n### Claims\n\nMixup still helps.\n",
+   "key": "arxiv:2406.01234",
+   "mine": "> The gain vanishes below 1k images (Sec. 4.2)\n\nSame subset sizes as E05?",
+   "closing": {
+    "outcome": "\u2192 R02",
+    "date": "2026-12-01"
+   },
+   "dropped": "# Mixup at scale\n<https://arxiv.org/abs/2406.01234>\n\n## My reading\n\n> The gain vanishes below 1k images (Sec. 4.2)\n\nSame subset sizes as E05?\n\n## Claude's impression (2026-11-24)\n\n### Claims\n\nMixup still helps.\n"
+  },
+  {
+   "name": "a direction, citing its reference",
+   "text": "# Mixup at scale\n<https://arxiv.org/abs/2406.01234>\nClose to confirm: \u2192 D12, citing R15 (asked 2026-12-01)\n\n## My reading\n\n> The gain vanishes below 1k images (Sec. 4.2)\n\nSame subset sizes as E05?\n",
+   "key": "arxiv:2406.01234",
+   "mine": "> The gain vanishes below 1k images (Sec. 4.2)\n\nSame subset sizes as E05?",
+   "closing": {
+    "outcome": "\u2192 D12, citing R15",
+    "date": "2026-12-01"
+   },
+   "dropped": "# Mixup at scale\n<https://arxiv.org/abs/2406.01234>\n\n## My reading\n\n> The gain vanishes below 1k images (Sec. 4.2)\n\nSame subset sizes as E05?\n"
+  },
+  {
+   "name": "a literature entry: the outcome's own brackets stay in it",
+   "text": "# Mixup at scale\n<https://arxiv.org/abs/2406.01234>\nClose to confirm: \u2192 R07 (literature entry) (asked 2026-12-01)\n\n## My reading\n\n> The gain vanishes below 1k images (Sec. 4.2)\n\nSame subset sizes as E05?\n",
+   "key": "arxiv:2406.01234",
+   "mine": "> The gain vanishes below 1k images (Sec. 4.2)\n\nSame subset sizes as E05?",
+   "closing": {
+    "outcome": "\u2192 R07 (literature entry)",
+    "date": "2026-12-01"
+   },
+   "dropped": "# Mixup at scale\n<https://arxiv.org/abs/2406.01234>\n\n## My reading\n\n> The gain vanishes below 1k images (Sec. 4.2)\n\nSame subset sizes as E05?\n"
+  },
+  {
+   "name": "written by hand: another case, spaces, a blank line before it",
+   "text": "# Mixup at scale\n<https://arxiv.org/abs/2406.01234>\n\nclose  to confirm:\u2192 R02   (asked 2026-12-01)  \n\n## My reading\n\n> The gain vanishes below 1k images (Sec. 4.2)\n\nSame subset sizes as E05?\n",
+   "key": "arxiv:2406.01234",
+   "mine": "> The gain vanishes below 1k images (Sec. 4.2)\n\nSame subset sizes as E05?",
+   "closing": {
+    "outcome": "\u2192 R02",
+    "date": "2026-12-01"
+   },
+   "dropped": "# Mixup at scale\n<https://arxiv.org/abs/2406.01234>\n\n## My reading\n\n> The gain vanishes below 1k images (Sec. 4.2)\n\nSame subset sizes as E05?\n"
+  },
+  {
+   "name": "with Windows line endings",
+   "text": "# Mixup at scale\r\n<https://arxiv.org/abs/2406.01234>\r\nClose to confirm: \u2192 R02 (asked 2026-12-01)\r\n\r\n## My reading\r\n\r\n> The gain vanishes below 1k images (Sec. 4.2)\r\n\r\nSame subset sizes as E05?\r\n",
+   "key": "arxiv:2406.01234",
+   "mine": "> The gain vanishes below 1k images (Sec. 4.2)\n\nSame subset sizes as E05?",
+   "closing": {
+    "outcome": "\u2192 R02",
+    "date": "2026-12-01"
+   },
+   "dropped": "# Mixup at scale\r\n<https://arxiv.org/abs/2406.01234>\r\n\r\n## My reading\r\n\r\n> The gain vanishes below 1k images (Sec. 4.2)\r\n\r\nSame subset sizes as E05?\r\n"
+  },
+  {
+   "name": "a file with no head: the line first, and the file starts with the user's part once it goes",
+   "text": "Close to confirm: \u2192 R02 (asked 2026-12-01)\n\n## My reading\n\n> a\n",
+   "key": null,
+   "mine": "> a",
+   "closing": {
+    "outcome": "\u2192 R02",
+    "date": "2026-12-01"
+   },
+   "dropped": "## My reading\n\n> a\n"
+  },
+  {
+   "name": "in the user's part it is their text, not a close",
+   "text": "# Mixup at scale\n<https://arxiv.org/abs/2406.01234>\n\n## My reading\n\nClose to confirm: \u2192 R02 (asked 2026-12-01)\n",
+   "key": "arxiv:2406.01234",
+   "mine": "Close to confirm: \u2192 R02 (asked 2026-12-01)",
+   "closing": null,
+   "dropped": "# Mixup at scale\n<https://arxiv.org/abs/2406.01234>\n\n## My reading\n\nClose to confirm: \u2192 R02 (asked 2026-12-01)\n"
+  },
+  {
+   "name": "with no day, or no arrow, it is not a close",
+   "text": "# Mixup at scale\n<https://arxiv.org/abs/2406.01234>\nClose to confirm: \u2192 R02\nClose to confirm: R02 (asked 2026-12-01)\n\n## My reading\n\n> The gain vanishes below 1k images (Sec. 4.2)\n\nSame subset sizes as E05?\n",
+   "key": "arxiv:2406.01234",
+   "mine": "> The gain vanishes below 1k images (Sec. 4.2)\n\nSame subset sizes as E05?",
+   "closing": null,
+   "dropped": "# Mixup at scale\n<https://arxiv.org/abs/2406.01234>\nClose to confirm: \u2192 R02\nClose to confirm: R02 (asked 2026-12-01)\n\n## My reading\n\n> The gain vanishes below 1k images (Sec. 4.2)\n\nSame subset sizes as E05?\n"
+  },
+  {
+   "name": "two in the head: the first is the close, and goes alone",
+   "text": "# Mixup at scale\n<https://arxiv.org/abs/2406.01234>\nClose to confirm: \u2192 R02 (asked 2026-12-01)\nClose to confirm: \u2192 R09 (asked 2026-11-30)\n\n## My reading\n\n> The gain vanishes below 1k images (Sec. 4.2)\n\nSame subset sizes as E05?\n",
+   "key": "arxiv:2406.01234",
+   "mine": "> The gain vanishes below 1k images (Sec. 4.2)\n\nSame subset sizes as E05?",
+   "closing": {
+    "outcome": "\u2192 R02",
+    "date": "2026-12-01"
+   },
+   "dropped": "# Mixup at scale\n<https://arxiv.org/abs/2406.01234>\nClose to confirm: \u2192 R09 (asked 2026-11-30)\n\n## My reading\n\n> The gain vanishes below 1k images (Sec. 4.2)\n\nSame subset sizes as E05?\n"
+  }
+ ],
+ "closes": [
+  {
+   "name": "a note with no close: after the head's last line",
+   "text": "# Mixup at scale\n<https://arxiv.org/abs/2406.01234>\n\n## My reading\n\n> The gain vanishes below 1k images (Sec. 4.2)\n\nSame subset sizes as E05?\n\n## Claude's impression (2026-11-24)\n\n### Claims\n\nMixup still helps.\n",
+   "outcome": "\u2192 R02",
+   "today": "2026-12-01",
+   "want": "# Mixup at scale\n<https://arxiv.org/abs/2406.01234>\nClose to confirm: \u2192 R02 (asked 2026-12-01)\n\n## My reading\n\n> The gain vanishes below 1k images (Sec. 4.2)\n\nSame subset sizes as E05?\n\n## Claude's impression (2026-11-24)\n\n### Claims\n\nMixup still helps.\n"
+  },
+  {
+   "name": "a close it had is replaced where it stands",
+   "text": "# Mixup at scale\n<https://arxiv.org/abs/2406.01234>\nClose to confirm: \u2192 R09 (asked 2026-11-30)\n\n## My reading\n\n> The gain vanishes below 1k images (Sec. 4.2)\n\nSame subset sizes as E05?\n",
+   "outcome": "\u2192 D12, citing R15",
+   "today": "2026-12-01",
+   "want": "# Mixup at scale\n<https://arxiv.org/abs/2406.01234>\nClose to confirm: \u2192 D12, citing R15 (asked 2026-12-01)\n\n## My reading\n\n> The gain vanishes below 1k images (Sec. 4.2)\n\nSame subset sizes as E05?\n"
+  },
+  {
+   "name": "blank lines after the head stay after the close",
+   "text": "# Mixup at scale\n<https://arxiv.org/abs/2406.01234>\n\n\n\n## My reading\n\n> The gain vanishes below 1k images (Sec. 4.2)\n\nSame subset sizes as E05?\n",
+   "outcome": "\u2192 R07 (literature entry)",
+   "today": "2026-12-01",
+   "want": "# Mixup at scale\n<https://arxiv.org/abs/2406.01234>\nClose to confirm: \u2192 R07 (literature entry) (asked 2026-12-01)\n\n\n\n## My reading\n\n> The gain vanishes below 1k images (Sec. 4.2)\n\nSame subset sizes as E05?\n"
+  },
+  {
+   "name": "with Windows line endings",
+   "text": "# Mixup at scale\r\n<https://arxiv.org/abs/2406.01234>\r\n\r\n## My reading\r\n\r\n> The gain vanishes below 1k images (Sec. 4.2)\r\n\r\nSame subset sizes as E05?\r\n",
+   "outcome": "\u2192 R02",
+   "today": "2026-12-01",
+   "want": "# Mixup at scale\r\n<https://arxiv.org/abs/2406.01234>\r\nClose to confirm: \u2192 R02 (asked 2026-12-01)\r\n\r\n## My reading\r\n\r\n> The gain vanishes below 1k images (Sec. 4.2)\r\n\r\nSame subset sizes as E05?\r\n"
+  },
+  {
+   "name": "a file with no head: the line first",
+   "text": "## My reading\n\n> a\n",
+   "outcome": "\u2192 R02",
+   "today": "2026-12-01",
+   "want": "Close to confirm: \u2192 R02 (asked 2026-12-01)\n## My reading\n\n> a\n"
+  }
  ]
 }
 export const SCENARIOS = {
@@ -803,7 +935,7 @@ export const SCENARIOS = {
    },
    {
     "who": "claude",
-    "does": "Claude closes the item: refused, because a quote of the user's is not in R02 word for word.",
+    "does": "Claude closes the item: refused, because a quote of the user's is not in R02 word for word. The close waits in the reading note's head all the same, for the user to confirm should they have left the quote out on purpose; here they did not, and Claude puts it in.",
     "tool": {
      "link": "https://arxiv.org/abs/2406.01234",
      "outcome": "reference",
@@ -811,8 +943,12 @@ export const SCENARIOS = {
     },
     "says": [
      "Not closed: 1 of the user's 2 quotes is not in R02 word for word, as quote lines (>).",
-     "> We find mixup complementary to RandAugment at every scale (Table 3)"
-    ]
+     "> We find mixup complementary to RandAugment at every scale (Table 3)",
+     "this close (\u2192 R02) now waits for them in the item's reading note, where they confirm it themselves in the tree view."
+    ],
+    "files": {
+     "Reading notes/arxiv-2406.01234.md": "# Mixup at scale\n<https://arxiv.org/abs/2406.01234>\nClose to confirm: \u2192 R02 (asked {today})\n\n## My reading\n\n> The gain vanishes below 1k images (Sec. 4.2)\n\nSame subset sizes as E02?\n\n> We find mixup complementary to RandAugment at every scale (Table 3)\n\n## Claude's impression ({today})\n\n### Claims\n\nMixup still improves top-1 accuracy at ViT-H scale, and the gain grows as labelled data shrinks down to 10% of ImageNet.\n\n### How\n\nViT-B/L/H trained on ImageNet subsets of 1%, 10% and 100%, with and without mixup, three seeds each.\n\n### Key results\n\n- +1.2 top-1 for ViT-H at 10% of the data (Table 3)\n- no gain at 1% (Fig. 4)\n\n### Bearing on\n\nD01: the same question at larger scale. E02 uses the 10% subset.\n\n### Left open\n\nWhether the 1% result is the model or the schedule: only one schedule was tried.\n"
+    }
    },
    {
     "who": "given",
@@ -823,7 +959,7 @@ export const SCENARIOS = {
    },
    {
     "who": "claude",
-    "does": "Claude closes the item. It leaves the inbox for one line under Processed, and its reading note is removed: what it held is in R02.",
+    "does": "Claude closes the item. It leaves the inbox for one line under Processed, and its reading note is kept apart from it, in Processed/, without the close that waited: the user's quotes are in R02.",
     "tool": {
      "link": "https://arxiv.org/abs/2406.01234",
      "outcome": "reference",
@@ -831,11 +967,12 @@ export const SCENARIOS = {
     },
     "says": [
      "Closed: Mixup at scale (https://arxiv.org/abs/2406.01234) \u2192 R02.",
-     "Its reading note (Reading notes/arxiv-2406.01234.md) is removed: the user's quotes are in R02."
+     "Its reading note is kept, apart from the inbox (Reading notes/Processed/arxiv-2406.01234.md): the user's quotes are in R02."
     ],
     "files": {
      "Inbox.md": "# Inbox\n\n## Processed\n\n- {today} [Mixup at scale](https://arxiv.org/abs/2406.01234) \u2192 R02\n",
-     "Reading notes/arxiv-2406.01234.md": null
+     "Reading notes/arxiv-2406.01234.md": null,
+     "Reading notes/Processed/arxiv-2406.01234.md": "# Mixup at scale\n<https://arxiv.org/abs/2406.01234>\n\n## My reading\n\n> The gain vanishes below 1k images (Sec. 4.2)\n\nSame subset sizes as E02?\n\n> We find mixup complementary to RandAugment at every scale (Table 3)\n\n## Claude's impression ({today})\n\n### Claims\n\nMixup still improves top-1 accuracy at ViT-H scale, and the gain grows as labelled data shrinks down to 10% of ImageNet.\n\n### How\n\nViT-B/L/H trained on ImageNet subsets of 1%, 10% and 100%, with and without mixup, three seeds each.\n\n### Key results\n\n- +1.2 top-1 for ViT-H at 10% of the data (Table 3)\n- no gain at 1% (Fig. 4)\n\n### Bearing on\n\nD01: the same question at larger scale. E02 uses the 10% subset.\n\n### Left open\n\nWhether the 1% result is the model or the schedule: only one schedule was tried.\n"
     }
    }
   ]
@@ -1071,6 +1208,105 @@ export const SCENARIOS = {
      "Reading notes/arxiv-2406.01234.md": "# Mixup at scale\n<https://arxiv.org/abs/2406.01234>\n\n## My reading\n\n> The gain vanishes below 1k images (Sec. 4.2)\n\nSame subset sizes as E02?\n",
      "Reading notes/Discarded/arxiv-2406.01234.md": null
     }
+   }
+  ]
+ },
+ "D": {
+  "title": "D. A quote left out after the discussion: Claude's close is refused and waits, the user confirms it on the page",
+  "steps": [
+   {
+    "who": "given",
+    "does": "The user read the paper, quoted it twice and marked it as read; Claude's impression was saved before that.",
+    "files": {
+     "Inbox.md": "# Inbox\n\n- [Mixup at scale](https://arxiv.org/abs/2406.01234) \u2014 maybe relevant to D01 \u00b7 high \u00b7 added 2026-11-16 \u00b7 read 2026-11-30\n",
+     "Reading notes/arxiv-2406.01234.md": "# Mixup at scale\n<https://arxiv.org/abs/2406.01234>\n\n## My reading\n\n> The gain vanishes below 1k images (Sec. 4.2)\n\nSame subset sizes as E02?\n\n> We find mixup complementary to RandAugment at every scale (Table 3)\n\n## Claude's impression (2026-11-29)\n\n### Claims\n\nMixup still improves top-1 accuracy at ViT-H scale, and the gain grows as labelled data shrinks down to 10% of ImageNet.\n\n### How\n\nViT-B/L/H trained on ImageNet subsets of 1%, 10% and 100%, with and without mixup, three seeds each.\n\n### Key results\n\n- +1.2 top-1 for ViT-H at 10% of the data (Table 3)\n- no gain at 1% (Fig. 4)\n\n### Bearing on\n\nD01: the same question at larger scale. E02 uses the 10% subset.\n\n### Left open\n\nWhether the 1% result is the model or the schedule: only one schedule was tried.\n"
+    }
+   },
+   {
+    "who": "given",
+    "does": "The discussion: the user picks reference, under D01, and leaves the second quote out, as RandAugment is not part of their setup. Claude writes R02 with the first quote alone.",
+    "files": {
+     "references/R02 Mixup at scale.md": "---\nid: R02\ntype: reference\nstatus: done\ndate: 2026-11-24\nparent: \"[[D01 A better variant]]\"\nchildren: []\ntags: [demo, reference, done]\n---\n\n# R02 \u00b7 Mixup at scale\n\n**Parent:** [[D01 A better variant]]\n**Status:** done \u00b7 **Date:** 2026-11-24\n\n## Source\nDoe et al. 2024, Mixup at scale. https://arxiv.org/abs/2406.01234\n\n## Summary\nMixup still helps at ViT-H scale, most at 10% of the labels; no gain at 1%.\n\n## Quotes\n\n> The gain vanishes below 1k images (Sec. 4.2)\n\n## Relevance\nSame subset sizes as E02?\n\n## Children in the tree\n"
+    }
+   },
+   {
+    "who": "claude",
+    "does": "Claude closes the item: refused, because a quote of the user's is not in R02. The close waits in the reading note's head, and Claude tells the user so.",
+    "tool": {
+     "link": "https://arxiv.org/abs/2406.01234",
+     "outcome": "reference",
+     "note": "R02"
+    },
+    "says": [
+     "Not closed: 1 of the user's 2 quotes is not in R02 word for word, as quote lines (>).",
+     "> We find mixup complementary to RandAugment at every scale (Table 3)",
+     "If the user chose to leave it out, it stays out: this close (\u2192 R02) now waits for them in the item's reading note, where they confirm it themselves in the tree view. Tell them so."
+    ],
+    "files": {
+     "Reading notes/arxiv-2406.01234.md": "# Mixup at scale\n<https://arxiv.org/abs/2406.01234>\nClose to confirm: \u2192 R02 (asked {today})\n\n## My reading\n\n> The gain vanishes below 1k images (Sec. 4.2)\n\nSame subset sizes as E02?\n\n> We find mixup complementary to RandAugment at every scale (Table 3)\n\n## Claude's impression (2026-11-29)\n\n### Claims\n\nMixup still improves top-1 accuracy at ViT-H scale, and the gain grows as labelled data shrinks down to 10% of ImageNet.\n\n### How\n\nViT-B/L/H trained on ImageNet subsets of 1%, 10% and 100%, with and without mixup, three seeds each.\n\n### Key results\n\n- +1.2 top-1 for ViT-H at 10% of the data (Table 3)\n- no gain at 1% (Fig. 4)\n\n### Bearing on\n\nD01: the same question at larger scale. E02 uses the 10% subset.\n\n### Left open\n\nWhether the 1% result is the model or the schedule: only one schedule was tried.\n"
+    }
+   },
+   {
+    "who": "user",
+    "does": "Opens the item's reading note. The view shows the close that waits, and the quote R02 does not hold.",
+    "page": {
+     "method": "GET",
+     "path": "/api/reading?key=arxiv%3A2406.01234",
+     "body": {}
+    },
+    "status": 200,
+    "answer": {
+     "text": "> The gain vanishes below 1k images (Sec. 4.2)\n\nSame subset sizes as E02?\n\n> We find mixup complementary to RandAugment at every scale (Table 3)",
+     "closing": {
+      "outcome": "\u2192 R02",
+      "date": "{today}",
+      "holds": "R02",
+      "quotes": 2,
+      "missing": [
+       [
+        "We find mixup complementary to RandAugment at every scale (Table 3)"
+       ]
+      ],
+      "gone": [],
+      "ready": true
+     }
+    }
+   },
+   {
+    "who": "user",
+    "does": "Presses Close in the view. The item leaves the inbox for one line under Processed, as Claude's close would have written it, and its reading note is kept in Processed/ without the close's line, the quote left out still in it.",
+    "page": {
+     "method": "POST",
+     "path": "/api/inbox",
+     "body": {
+      "action": "close",
+      "key": "arxiv:2406.01234"
+     }
+    },
+    "status": 200,
+    "answer": {
+     "kept": "Reading notes/Processed/arxiv-2406.01234.md",
+     "left_out": 1
+    },
+    "files": {
+     "Inbox.md": "# Inbox\n\n## Processed\n\n- {today} [Mixup at scale](https://arxiv.org/abs/2406.01234) \u2192 R02\n",
+     "Reading notes/arxiv-2406.01234.md": null,
+     "Reading notes/Processed/arxiv-2406.01234.md": "# Mixup at scale\n<https://arxiv.org/abs/2406.01234>\n\n## My reading\n\n> The gain vanishes below 1k images (Sec. 4.2)\n\nSame subset sizes as E02?\n\n> We find mixup complementary to RandAugment at every scale (Table 3)\n\n## Claude's impression (2026-11-29)\n\n### Claims\n\nMixup still improves top-1 accuracy at ViT-H scale, and the gain grows as labelled data shrinks down to 10% of ImageNet.\n\n### How\n\nViT-B/L/H trained on ImageNet subsets of 1%, 10% and 100%, with and without mixup, three seeds each.\n\n### Key results\n\n- +1.2 top-1 for ViT-H at 10% of the data (Table 3)\n- no gain at 1% (Fig. 4)\n\n### Bearing on\n\nD01: the same question at larger scale. E02 uses the 10% subset.\n\n### Left open\n\nWhether the 1% result is the model or the schedule: only one schedule was tried.\n"
+    }
+   },
+   {
+    "who": "claude",
+    "does": "Back in the chat, Claude asks for the reading note: the item is processed, as Claude's own close would have left it, and the note kept apart is closed to the tool.",
+    "tool": {
+     "link": "https://arxiv.org/abs/2406.01234",
+     "reading": true
+    },
+    "says": [
+     "Not in the inbox any more: Mixup at scale (https://arxiv.org/abs/2406.01234) was processed on {today} (R02)."
+    ],
+    "never": [
+     "RandAugment"
+    ]
    }
   ]
  }

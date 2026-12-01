@@ -747,6 +747,48 @@ class PhoneTest(unittest.TestCase):
         self.assertEqual(box.read_text(encoding="utf-8"), before)
         self.assertEqual(self.b.errors, [])
 
+    def test_a_close_that_waits_is_confirmed_in_the_reading_note(self):
+        """Case D as far as the page goes: Claude's close, refused for quotes the user left out,
+        waits in the item's reading note (docs/adr/0009). The row's sign says so; the view shows
+        the close and the quotes it leaves out, above the text; one tap closes the item, and its
+        note is kept in Processed/ without the close's line."""
+        vault = self.tmp / "vault"
+        box, folder = vault / "Inbox.md", vault / "Reading notes"
+        before = box.read_text(encoding="utf-8")
+        self.addCleanup(box.write_text, before, encoding="utf-8")
+        self.addCleanup(shutil.rmtree, folder, True)
+        folder.mkdir()
+        mine = "# arXiv 2311.09876\n<https://arxiv.org/abs/2311.09876>\n\n## My reading\n\n> kept elsewhere\n\n> left out on purpose\n\nmine\n"
+        note, kept = folder / "arxiv-2311.09876.md", folder / "Processed" / "arxiv-2311.09876.md"
+        note.write_text(mine.replace("\n\n## My reading", "\nClose to confirm: → R03 (asked 2026-12-01)\n\n## My reading", 1), encoding="utf-8")
+        w, h = SIZES[0]
+        self.b.size(w, h)
+        self.screen([page("tree"), "document.getElementById('inbox-toggle').click()"])
+        item = "#inbox-list .inbox-item[data-key='arxiv:2311.09876']"
+
+        def tap(selector):  # an item may be under the fold of the list
+            self.b.js(f"document.querySelector({json.dumps(selector)}).scrollIntoView({{ block: 'center' }})")
+            self.b.tap(selector)
+
+        self.assertTrue(self.b.wait(f"!!document.querySelector({json.dumps(item + ' .inbox-note.closing')})", 5), "the row's sign does not say a close waits")
+        self.assertEqual(self.b.js("document.querySelectorAll('#inbox-list .inbox-note.closing').length"), 1)
+        tap(f"{item} .inbox-note")
+        self.assertTrue(self.b.wait("!document.getElementById('reading').hidden && !document.getElementById('reading-closing').hidden", 5), "the close is not shown")
+        at = self.b.js("(() => { const g = document.getElementById('reading-closing-go').getBoundingClientRect(), t = document.getElementById('reading-text').getBoundingClientRect();"
+                       " return [document.getElementById('reading-closing-text').textContent, document.getElementById('reading-closing-left').textContent,"
+                       " g.height >= 44, g.right <= innerWidth, t.height > innerHeight * 0.4, document.documentElement.scrollWidth <= innerWidth] })()")
+        self.assertEqual(at, ["Claude's close waits for you: → R03. 2 of your 2 quotes are not in R03: they stay here, in the reading note kept with the item.",
+                              "> kept elsewhere\n\n> left out on purpose", True, True, True, True])
+        tap("#reading-closing-go")
+        foot = "document.getElementById('inbox-msg').textContent"
+        self.assertTrue(self.b.wait(f"document.getElementById('reading').hidden && !document.getElementById('inbox').hidden && {foot}.startsWith('Closed')", 5), self.b.js(foot))
+        self.assertEqual(self.b.js(foot), "Closed → R03. Its reading note is kept in Reading notes/Processed/arxiv-2311.09876.md, with the 2 quotes you left out.")
+        self.assertTrue(self.b.wait(f"!document.querySelector({json.dumps(item)})", 5), "the item is still in the inbox's list")
+        today = datetime.date.today().isoformat()
+        self.assertTrue(box.read_text(encoding="utf-8").endswith(f"\n- {today} https://arxiv.org/abs/2311.09876 → R03\n"), box.read_text(encoding="utf-8"))
+        self.assertEqual((note.exists(), kept.read_text(encoding="utf-8")), (False, mine))
+        self.assertEqual(self.b.errors, [])
+
     def test_inbox_process_is_a_chip_and_a_brief_shows_at_a_tap(self):
         box = self.tmp / "vault" / "Inbox.md"
         before = box.read_text(encoding="utf-8")
