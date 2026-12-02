@@ -20,6 +20,11 @@ has been empty a while; queueing a job, opening the tree view or a new session s
   wrapper writes its exit code to .queue/run/<id>.exit, so how it ended is known even if the
   runner was not there to see it. A job gone with no exit code (killed, or the machine restarted)
   is lost.
+- **Out of memory**: where systemd has user scopes, each job runs in one of its own
+  (rft-<vault key>-<id>-<start>.scope), its wrapper inside. When the kernel's OOM killer kills a
+  process of a job, systemd stops that job's scope alone, and the job is recorded as out of memory
+  (its scope's Result, oom-kill). The runner runs in a scope of its own too, which an OOM kill
+  does not stop. Without systemd (macOS, a container, WSL without it), both are plain processes.
 - **The run record**: a job is the record of its run. When it starts, the runner adds the code it
   runs (its git repo, commit and branch; uncommitted changes to tracked files saved whole as
   code.patch in its output folder) and its output folder (RFT_OUT: <runs>/<repo>/<exp>/<id>, <runs>
@@ -134,6 +139,13 @@ NOTEBOOK_CLI = Path(__file__).resolve().parent / "rft_notebook.py"
 # in a file, written whole
 WRAP = 'bash -c "$1"; c=$?; printf "%s\\n" "$c" > "$2.tmp" && mv -f "$2.tmp" "$2"'
 PROC = Path("/proc/self/stat").exists()
+# a job, and the runner, each in a systemd scope of its own. In the scope of the terminal that
+# started the runner, they all went when one job ran the machine out of memory: after an OOM kill
+# systemd stops the whole unit the killed process was in (OOMPolicy=stop, its default)
+SCOPE = ("systemd-run", "--user", "--scope", "--quiet")
+OOM_KILL = "oom-kill"  # a scope's Result once the OOM killer killed a process of it
+LOST = "lost: the process ended without an exit code (killed, or the machine restarted)"
+OUT_OF_MEMORY = "out of memory: the kernel's OOM killer ended it"
 
 
 class QueueError(Exception):
@@ -164,6 +176,14 @@ def start_ticks(pid: int) -> int | None:
     return int(fields[19]) if fields and len(fields) > 19 else None
 
 
+def _comm(pid: int) -> str:
+    """The program a process runs, as the kernel names it; "" when it is gone."""
+    try:
+        return Path(f"/proc/{pid}/comm").read_text().strip()
+    except OSError:
+        return ""
+
+
 def pid_alive(pid: int | None, ticks: int | None = None) -> bool:
     """Whether the process runs (a zombie does not), and is the one that started at `ticks`."""
     if not pid:
@@ -180,6 +200,53 @@ def pid_alive(pid: int | None, ticks: int | None = None) -> bool:
     except PermissionError:
         return True
     return True
+
+
+_scopes: bool | None = None  # whether systemd-run --user --scope works here: asked once per process
+
+
+def scopes(run=subprocess.run) -> bool:
+    """Whether this machine runs a command in a systemd scope of its own (systemd-run --user
+    --scope) that takes an OOM policy (systemd 253 and later), asked once. Without it (macOS, a
+    container, WSL without systemd, an older systemd) jobs and the runner start as plain processes."""
+    global _scopes
+    if _scopes is None:
+        try:
+            _scopes = run([*SCOPE, "-p", "OOMPolicy=continue", "true"], stdin=subprocess.DEVNULL,
+                          capture_output=True, timeout=10).returncode == 0
+        except (OSError, subprocess.SubprocessError):
+            _scopes = False
+    return _scopes
+
+
+def vault_key(vault) -> str:
+    """The vault in 8 characters, the same for its path every time (the start of the SHA-1 of its
+    resolved path): its units' names carry it, so two vaults' jobs on one machine never share one."""
+    return hashlib.sha1(str(Path(vault).resolve()).encode()).hexdigest()[:8]
+
+
+def in_scope(argv: list[str], unit: str | None, *props: str) -> list[str]:
+    """argv run in the systemd scope `unit`, with its properties `props` (NAME=VALUE); argv as it is
+    with no unit. systemd-run makes the scope, then execs the command in its own process, so the
+    pid, process group and start time a job is known by stay the command's."""
+    if not unit:
+        return list(argv)
+    return [*SCOPE, f"--unit={unit}", *(x for p in props for x in ("-p", p)), *argv]
+
+
+def scope_end(unit: str, run=subprocess.run) -> str:
+    """How a job's scope ended, as systemd says it (its Result: "oom-kill" once the OOM killer killed
+    a process of it; "success" also for a scope systemd no longer knows); "" when systemd cannot be
+    asked. A failed scope is then let go (reset-failed): systemd keeps it, and its name, until then."""
+    try:
+        r = run(["systemctl", "--user", "show", "-p", "Result", "--value", unit], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    result = r.stdout.strip() if r.returncode == 0 else ""
+    if result not in ("", "success"):
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            run(["systemctl", "--user", "reset-failed", unit], capture_output=True, timeout=10)
+    return result
 
 
 def _num(v: str) -> int | None:
@@ -872,6 +939,11 @@ class Queue:
 
     def _stop(self, j: dict):
         """Stops a job's whole process group: SIGTERM, then SIGKILL for what is left."""
+        # still systemd-run making its scope: killed now, it leaves the scope running with nothing in
+        # it (systemd misses that it emptied), so it is let finish first; it then execs the job
+        end = time.time() + 2.0
+        while j.get("unit") and _comm(j["pid"]) == "systemd-run" and time.time() < end:
+            time.sleep(0.01)
         for sig, wait in ((signal.SIGTERM, KILL_WAIT_S), (signal.SIGKILL, 2.0)):
             if not self._alive(j):
                 break
@@ -921,10 +993,13 @@ class Queue:
                         continue
                     code = self._exit_code(j)
                 if code is None:
-                    j.update(state="failed", ended=now, exit=None,
-                             reason="lost: the process ended without an exit code (killed, or the machine restarted)")
+                    j.update(state="failed", ended=now, exit=None, reason=LOST)
                 else:
                     j.update(state="done" if code == 0 else "failed", exit=code, ended=self._ended_at(j, now))
+                # the OOM killer ended its scope: systemd then stops its wrapper too (no exit code),
+                # or the wrapper wrote 137 first
+                if code != 0 and j.get("unit") and scope_end(j["unit"]) == OOM_KILL:
+                    j["reason"] = OUT_OF_MEMORY
                 self._release(j["id"])
                 self._finish(j)
                 events.append({"event": "ended", "job": dict(j)})
@@ -968,13 +1043,17 @@ class Queue:
             env["RFT_OUT"] = j["out"]
             env["RFT_PROGRESS"] = str(Path(j["out"]) / PROGRESS)
         env.setdefault("TQDM_MININTERVAL", TQDM_MININTERVAL)
+        # its own scope, the wrapper inside: an OOM kill stops this job alone. Named for the vault,
+        # the job and the second it starts, so no other vault's job, nor a scope systemd still keeps
+        # from a job of the same id (a queue started anew), has its name
+        unit = f"rft-{vault_key(self.root)}-{j['id']}-{int(now)}.scope" if scopes() else None
         try:
             with open(log, "ab") as out:
                 out.write(f"# rft job {j['id']} ({j['exp']}) on {_gpu_list(ids) if ids else 'no GPU'}, {when}, in {j['cwd']}\n"
                           f"# $ {j['cmd']}\n".encode())
                 out.flush()
-                p = subprocess.Popen(["bash", "-c", WRAP, "rft-job", j["cmd"], str(exit_file)], cwd=j["cwd"], env=env,
-                                     stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
+                p = subprocess.Popen(in_scope(["bash", "-c", WRAP, "rft-job", j["cmd"], str(exit_file)], unit), cwd=j["cwd"],
+                                     env=env, stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.STDOUT, start_new_session=True)
         except OSError as err:
             j.update(state="failed", started=now, ended=now, exit=None, gpu_ids=ids, reason=f"could not start: {err}",
                      log=f"{LOGS}/{log.name}")
@@ -982,6 +1061,8 @@ class Queue:
         self.children[j["id"]] = p
         j.update(state=RUNNING, started=now, gpu_ids=ids, pid=p.pid, ticks=start_ticks(p.pid), host=socket.gethostname(),
                  log=f"{LOGS}/{log.name}")
+        if unit:
+            j["unit"] = unit
         self._write_record(j)
 
     def _prepare_run(self, j: dict):
@@ -1053,7 +1134,7 @@ class Queue:
         """The job's record, in its output folder (rft-run.json), so the outputs say what made them."""
         if not j.get("out") or not os.path.isdir(j["out"]):
             return
-        rec = {k: v for k, v in j.items() if k not in ("pid", "ticks", "code_sig", "outlook")}
+        rec = {k: v for k, v in j.items() if k not in ("pid", "ticks", "unit", "code_sig", "outlook")}
         tmp = Path(j["out"]) / f".{RUN_RECORD}.{os.getpid()}.tmp"
         with contextlib.suppress(OSError):
             tmp.write_text(json.dumps(rec, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
@@ -1167,14 +1248,22 @@ def runner_alive(vault) -> bool:
 def ensure_runner(vault, idle: float = IDLE_S, every: float = EVERY_S) -> bool:
     """Starts a runner for the vault's queue unless one runs, or the queue is not paired with this
     machine; whether it started one. The runner detaches from whoever asked (a session of its own,
-    its parent gone), so it outlives them."""
+    its parent gone), so it outlives them. Where systemd has scopes it runs in one of its own,
+    rft-runner-<vault key>-<start>.scope, which an OOM kill does not stop (OOMPolicy=continue): a
+    session's (a terminal's) unit is stopped whole by one, and the runner with it."""
     if runner_alive(vault) or not paired_of(vault):
         return False
     argv = [sys.executable, str(Path(__file__).resolve()), "runner", "--vault", str(Path(vault).resolve()),
             "--idle", str(idle), "--every", str(every)]
-    p = subprocess.Popen(argv, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         start_new_session=True, cwd="/")
-    p.wait(timeout=30)  # it forks and returns at once; the fork runs on
+
+    def start(cmd) -> int:
+        p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                             start_new_session=True, cwd="/")
+        return p.wait(timeout=30)  # it forks and returns at once; the fork runs on
+
+    unit = f"rft-runner-{vault_key(vault)}-{int(time.time())}.scope" if scopes() else None
+    if not unit or start(in_scope(argv, unit, "OOMPolicy=continue")) != 0:
+        start(argv)  # no scope (or systemd-run failed to make it): a runner all the same
     return True
 
 

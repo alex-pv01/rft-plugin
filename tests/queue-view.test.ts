@@ -55,6 +55,9 @@ describe('queue monitor', () => {
   test('example 2: how a job ended', () => {
     expect(Q.endWord({ id: 'q2', exp: 'E15', state: 'failed', exit: 1 })).toBe('failed (exit 1)')
     expect(Q.endWord({ id: 'q2', exp: 'E15', state: 'failed', exit: null, reason: 'lost: the process ended without an exit code' })).toBe('failed (lost)')
+    // the OOM killer ended its scope: with no exit code, or 137 when its wrapper wrote one first
+    expect(Q.endWord({ id: 'q3', exp: 'E15', state: 'failed', exit: null, reason: "out of memory: the kernel's OOM killer ended it" })).toBe('failed (out of memory)')
+    expect(Q.endWord({ id: 'q3', exp: 'E15', state: 'failed', exit: 137, reason: "out of memory: the kernel's OOM killer ended it" })).toBe('failed (out of memory)')
     expect(Q.endWord({ id: 'q1', exp: 'E14', state: 'done', exit: 0 })).toBe('done')
     expect(Q.endWord({ id: 'q5', exp: 'E14', state: 'cancelled' })).toBe('cancelled')
   })

@@ -48,9 +48,10 @@
     return { kind: 'free', text: 'free', exp: null }
   }
 
-  /** How a job ended: "done", "failed (exit 1)", "failed (lost)", "cancelled". */
+  /** How a job ended: "done", "failed (exit 1)", "failed (out of memory)", "failed (lost)", "cancelled". */
   function endWord(j) {
-    if (j.state === 'failed') return `failed (${j.exit != null ? `exit ${j.exit}` : String(j.reason || '').startsWith('lost') ? 'lost' : 'no exit code'})`
+    const why = String(j.reason || '')
+    if (j.state === 'failed') return `failed (${why.startsWith('out of memory') ? 'out of memory' : j.exit != null ? `exit ${j.exit}` : why.startsWith('lost') ? 'lost' : 'no exit code'})`
     return j.state
   }
 

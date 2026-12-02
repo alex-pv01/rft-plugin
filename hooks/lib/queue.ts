@@ -169,9 +169,12 @@ const shortName = (name: string) => name.replace(/^NVIDIA\s+(GeForce\s+)?/i, '')
 const titleOf = (loaded: Loaded, exp: string) => loaded.tree.nodes[exp]?.title
 const named = (loaded: Loaded, j: Job) => `${j.id} ${j.exp}${titleOf(loaded, j.exp) ? ` ${titleOf(loaded, j.exp)}` : ''}${j.label ? ` [${j.label}]` : ''}`
 
-/** How a job ended: "done", "failed (exit 1)", "failed (lost)", "cancelled". */
+/** The OOM killer ended it (its scope's Result, as rft_queue.py records it). */
+const outOfMemory = (j: Job) => !!j.reason?.startsWith('out of memory')
+
+/** How a job ended: "done", "failed (exit 1)", "failed (out of memory)", "failed (lost)", "cancelled". */
 export function endWord(j: Job): string {
-  if (j.state === 'failed') return `failed (${j.exit != null ? `exit ${j.exit}` : j.reason?.startsWith('lost') ? 'lost' : j.reason || 'no exit code'})`
+  if (j.state === 'failed') return `failed (${outOfMemory(j) ? 'out of memory' : j.exit != null ? `exit ${j.exit}` : j.reason?.startsWith('lost') ? 'lost' : j.reason || 'no exit code'})`
   return j.state
 }
 
@@ -230,7 +233,7 @@ const numbersIn = (j: Job) => j.kind === 'notebook' && (j.outcome?.recorded === 
 const recordText = (r: { exp: string; job: Job }, now: number) => {
   const j = r.job
   if (j.kind === 'notebook') return `${r.exp} (${notebookWord(j)}, ${ago(j.ended, now)})`
-  const how = j.state === 'failed' ? `failed, ${j.exit != null ? `exit ${j.exit}` : 'lost'}` : j.state
+  const how = j.state === 'failed' ? `failed, ${outOfMemory(j) ? 'out of memory' : j.exit != null ? `exit ${j.exit}` : 'lost'}` : j.state
   const err = j.state === 'failed' ? errorLine(j) : ''
   return `${r.exp} (${j.id} ${how}, ${ago(j.ended, now)}${err ? `: ${err}` : ''})`
 }

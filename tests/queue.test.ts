@@ -139,6 +139,11 @@ describe('queue: what Claude reads', () => {
     expect(line).toContain('E04 (q1 failed, exit 1, 3h ago)')
     expect(line).toContain('E02 (q2 done, 1h ago)')
     expect(line).toContain('rft_jobs')
+    // one the OOM killer ended (its scope's Result) says so, whether its wrapper wrote an exit code or not
+    const oom = example2()
+    oom.history[1] = { ...oom.history[1]!, exit: null, reason: "out of memory: the kernel's OOM killer ended it" }
+    expect(queueLine(oom, loaded, NOW)).toContain('E04 (q1 failed, out of memory, 3h ago)')
+    expect(jobsReport(oom, loaded, NOW, { ref: 'q1' })).toContain('failed (out of memory) after 4m, 3h ago')
     // once recorded (the note is done), or while another job of it waits, it is not flagged
     const recorded = await loadedOf(files({ [`vault/experiments/${E02}.md`]: note('E02', 'experiment', 'done', D01, 'Variant run') }))
     expect(toRecord(example2(), recorded).map(r => r.exp)).toEqual(['E04'])

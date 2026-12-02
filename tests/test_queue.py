@@ -241,6 +241,9 @@ class QueueTest(unittest.TestCase):
         self.q.add("E14", self.held("a"), str(self.work), gpus=1)
         self.q.tick()
         real = self.job("q1")["pid"]
+        # it runs (killed while systemd-run still made its scope, it would leave the scope behind); its
+        # own line, not the header that quotes the command
+        self.assertTrue(wait_until(lambda: "started a" in self.q.log("q1").splitlines()))
         # the machine restarted: the process is gone and wrote no exit code
         with self.q.change() as st:
             st["jobs"][0]["pid"] = 2 ** 22 + 12345
