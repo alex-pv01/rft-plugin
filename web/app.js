@@ -1745,6 +1745,9 @@
   const tabItems = document.getElementById('tab-list-items')
   const fullBtn = document.getElementById('drawer-full')
   const windowBtn = document.getElementById('drawer-window')
+  // the other side's tab strip as tall as the drawer's top band (the note's tools make it taller): their lines level
+  const barEl = document.getElementById('drawer-bar')
+  if (window.ResizeObserver) new ResizeObserver(() => sideEl.style.setProperty('--bar-h', `${barEl.offsetHeight}px`)).observe(barEl)
   let sideShown = null // what the other side draws: { name, body }
   let dragTab = null // the tab being dragged: { side, i }
 
@@ -1790,6 +1793,12 @@
       el.append(label, close)
       return el
     }))
+    // the tab in front in view, when the strip scrolls
+    const on = box.querySelector('.tab.on')
+    if (!on || box.hidden) return
+    const r = on.getBoundingClientRect(), b = box.getBoundingClientRect()
+    if (r.left < b.left) box.scrollLeft -= b.left - r.left
+    else if (r.right > b.right) box.scrollLeft += r.right - b.right
   }
 
   /** The tab strips (the front side's in the drawer, the other's on its side) and the phone's count of what is open. */
@@ -2573,20 +2582,36 @@
     })
   }
 
-  /** The code repos of a note's concept, its own first, then inherited; nothing when it links none. */
+  /**
+   * The code repos of a note's concept, its own first, then inherited; nothing when it links none.
+   * Each by its folder's name (with the folder above when two share one), the path on pointing; a
+   * click copies the path.
+   */
   function renderCode(box, id) {
     const cid = concepts.has(id) ? id : C.ROOT
     const repos = C.reposOf(concepts, cid)
     box.innerHTML = ''
     box.hidden = !repos.length
     if (!repos.length) return
-    box.append(repos.length === 1 ? 'Code: ' : 'Code, by priority: ')
+    const parts = p => p.replace(/[\\/]+$/, '').split(/[\\/]/)
+    const last = p => parts(p).slice(-1)[0] || p
+    const shown = p => (repos.filter(r => last(r.path) === last(p)).length > 1 ? parts(p).slice(-2).join('/') : last(p))
+    const label = document.createElement('span')
+    label.textContent = 'Code: '
+    if (repos.length > 1) label.title = 'The first is the one to look in first'
+    box.append(label)
     repos.forEach((r, i) => {
       if (i) box.append(', ')
       const code = document.createElement('code')
-      code.textContent = r.path
+      code.textContent = shown(r.path)
+      code.title = `${r.path}\nClick to copy the path`
+      code.addEventListener('click', () => {
+        if (!navigator.clipboard) { notify(r.path); return }
+        navigator.clipboard.writeText(r.path).then(() => notify(`Copied ${r.path}`), () => notify(r.path))
+      })
       box.appendChild(code)
-      if (r.concept !== cid) {
+      // where an inherited one comes from, once after those of the same concept
+      if (r.concept !== cid && (repos[i + 1] || {}).concept !== r.concept) {
         const from = document.createElement('span')
         from.className = 'muted'
         from.textContent = ` (from ${concepts.get(r.concept).name})`
@@ -3422,10 +3447,13 @@
     box.replaceChildren()
     box.hidden = !n
     if (!n) return
-    const label = document.createElement('span')
-    label.className = 'muted'
-    label.textContent = 'Priority'
-    box.append(label, priorityControl(n))
+    const label = document.createElement('label')
+    label.className = 'prop'
+    const word = document.createElement('span')
+    word.className = 'muted'
+    word.textContent = 'Priority'
+    label.append(word, priorityControl(n))
+    box.append(label)
     if (n.suggestedPriority) box.appendChild(suggestionBox(n))
   }
 
@@ -4682,8 +4710,7 @@
     }
     const f = document.createElement('form')
     f.className = 'dates-form'
-    f.innerHTML = `<span class="muted">Dates</span>
-      ${isExp ? `<label title="The day the run starts">Start <input name="start" type="date" value="${escH(n.start || '')}"></label>
+    f.innerHTML = `${isExp ? `<label title="The day the run starts">Start <input name="start" type="date" value="${escH(n.start || '')}"></label>
       <label title="How long the run takes: 3d, 2w">Est. <input name="est" type="text" size="4" value="${escH(n.est ? `${n.est}d` : '')}" placeholder="3d"></label>` : ''}
       <label title="The note's own deadline: a day, a time, a zone (2026-11-13 23:59 AoE)">Due <input name="due" type="text" size="16" value="${escH(n.due || '')}" placeholder="2026-11-13"></label>
       <button type="submit" hidden>Save</button>`

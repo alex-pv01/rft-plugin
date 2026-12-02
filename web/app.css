@@ -165,6 +165,26 @@ main { --drawers-w: var(--drawer-w); }
 #drawer-resize:focus-visible { outline: none; }
 body.resizing, body.resizing * { cursor: col-resize !important; user-select: none; }
 .drawer-head { display: flex; justify-content: space-between; align-items: center; gap: 4px 8px; flex-wrap: wrap; }
+/* the drawer's top, kept in view as the note scrolls, flush with its edge (top: minus its padding): the tabs, and the note's tools at the right
+   (over the tabs when the drawer is too narrow for both) */
+.drawer-bar { position: sticky; top: -10px; z-index: 5; display: flex; flex-wrap: wrap-reverse; align-items: flex-start; gap: 0 8px;
+  margin: -10px -16px 8px; padding: 6px 10px 0 8px; border-bottom: 1px solid var(--line); background: var(--panel); }
+/* the tab in front reaches over the band's bottom line, into the strip's own padding: no vertical scroll */
+.drawer-bar > .tabs { position: static; flex: 1 1 10em; min-width: 0; margin: 0 0 -1px; padding: 0 0 1px; overflow-y: hidden; border-bottom: 0; background: none; }
+.drawer-bar > .drawer-actions { margin-left: auto; padding-bottom: 5px; }
+/* its tabs narrow, as a browser's, before they scroll */
+.drawer-bar > .tabs > .tab { flex: 0 1 15em; min-width: 6em; }
+#side > .tabs { min-height: var(--bar-h, 0px); }
+/* on a desk, the note's tools one joined group: no gaps, a thin line between two; a tool that is on, tinted */
+@media (min-width: 701px) {
+  #drawer-bar > .drawer-actions { gap: 0; margin-bottom: 5px; padding: 0; border: 1px solid var(--line); border-radius: 6px;
+    overflow: hidden; background: var(--bg); }
+  #drawer-bar > .drawer-actions > button { border: 0; border-radius: 0; padding: 4px 6px; background: transparent; }
+  #drawer-bar > .drawer-actions > button:not([hidden]) ~ button { border-left: 1px solid var(--line); }
+  #drawer-bar > .drawer-actions > button:hover { background: var(--line); }
+  #drawer-bar > .drawer-actions > button[aria-pressed="true"] { border-color: var(--line); color: var(--accent);
+    background: color-mix(in oklab, var(--accent) 16%, transparent); }
+}
 /* the note's line keeps a readable width: the actions go under it when the drawer is narrow */
 #drawer-meta { flex: 1 1 16em; }
 .drawer-actions { display: flex; gap: 4px; flex: none; }
@@ -665,6 +685,17 @@ a.cal-dl-name:hover { text-decoration: underline; }
 .dates-needed { flex: 1 1 100%; color: var(--muted); }
 .dates-needed.risk { color: var(--risk); font-weight: 600; }
 .drawer-dates .suggest { margin-top: 0; flex: 1 1 100%; }
+/* the note's priority, dates and verification in one row, wrapped when narrow; a suggestion, or
+   what a deadline needs of the note, on a line of its own under it */
+.drawer-props { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 14px; margin: 2px 0 4px; }
+.drawer-props > :not([hidden]) { display: contents; }
+.drawer-props > [hidden] { display: none; }
+.drawer-props :is(.suggest, .dates-needed) { order: 1; flex: 1 1 100%; margin-top: 0; }
+.drawer-props .prop { display: inline-flex; align-items: center; gap: 6px; }
+.drawer-props .dates-form { display: contents; }
+.drawer-props .dates-form input { field-sizing: content; min-width: 3em; }
+.drawer-props .dates-form input[name="due"] { min-width: 7em; }
+.drawer-code code { cursor: copy; }
 .kb-due { padding: 0 6px; border-radius: 9px; border: 1px solid var(--line); color: var(--muted); }
 .kb-due.risk { border-color: var(--risk); color: var(--risk); font-weight: 600; }
 
@@ -826,7 +857,8 @@ main.artifact-open:has(#drawer:not([hidden])) #kanban, main.artifact-open:has(#d
 /* the concept view keeps its tree beside an artifact opened from it (app.js draws it again to fit) */
 main.artifact-open:has(#drawer:not([hidden])) #concept-canvas { width: calc(100% - min(var(--artifact-w), 92vw)); }
 #drawer.artifact-mode:not([hidden]) { display: flex; flex-direction: column; overflow: hidden; padding-bottom: 0; }
-#drawer.artifact-mode > :not(#artifact-view):not(#drawer-tabs):not(#tab-list) { display: none !important; }
+#drawer.artifact-mode > :not(#artifact-view):not(#drawer-bar):not(#tab-list) { display: none !important; }
+#drawer.artifact-mode > #drawer-bar > .drawer-actions, #drawer.artifact-mode > #drawer-bar:has(> #drawer-tabs[hidden]) { display: none !important; }
 #artifact-view:not([hidden]) { display: flex; flex-direction: column; flex: 1; min-height: 0; }
 #artifact-view .drawer-head { align-items: flex-start; }
 .art-title { font-size: 1.15em; margin: 6px 0 2px; }
@@ -1491,9 +1523,9 @@ main:has(#drawer:not([hidden])) #slides { right: min(var(--drawers-w), 92vw); }
   #drawer:not([hidden]) { display: flex; flex-direction: column; }
   #drawer > * { flex: none; }
   #drawer.editing > #editor { flex: 1 1 auto; }
-  #drawer > .drawer-head { display: contents; }
+  #drawer > .drawer-head, #drawer > .drawer-bar { display: contents; }
   #drawer .drawer-actions { gap: 8px; overflow-x: auto; scrollbar-width: none; }
-  #drawer > .drawer-head > .drawer-actions { order: -1; position: sticky; top: 0; z-index: 4; margin: 0 -16px 6px; padding: 8px 12px;
+  #drawer > .drawer-bar > .drawer-actions { order: -1; position: sticky; top: 0; z-index: 4; margin: 0 -16px 6px; padding: 8px 12px;
     background: var(--panel); border-bottom: 1px solid var(--line); }
   #drawer .drawer-actions > .icon-btn { flex: none; gap: 6px; min-height: 44px; padding: 0 14px; border-radius: 22px; white-space: nowrap; font-size: 14px; }
   #drawer .drawer-actions > .icon-btn::after { content: attr(aria-label); }
@@ -1597,7 +1629,7 @@ dialog.agent-setup::backdrop { background: rgb(0 0 0 / 0.35); }
 }
 
 /* ---------------------------------------------------------------- tabs, a split drawer, the note window (web/tabs.js) */
-.tabs { display: flex; align-items: flex-end; gap: 2px; overflow-x: auto; scrollbar-width: thin; position: sticky; top: 0; z-index: 5;
+.tabs { display: flex; align-items: flex-end; gap: 2px; overflow-x: auto; scrollbar-width: thin; position: sticky; top: -10px; z-index: 5;
   margin: -10px -16px 8px; padding: 6px 8px 0; border-bottom: 1px solid var(--line); background: var(--panel); }
 .tabs[hidden] { display: none; }
 .tab { display: inline-flex; align-items: center; gap: 2px; flex: none; max-width: 15em; padding: 3px 2px 4px 9px; margin-bottom: -1px;
@@ -1607,7 +1639,8 @@ dialog.agent-setup::backdrop { background: rgb(0 0 0 / 0.35); }
 .tab.on { color: var(--fg); border-color: var(--line); background: var(--panel); }
 #drawer .tab.on { box-shadow: inset 0 2px 0 var(--accent); }
 .tab.gone .tab-label { text-decoration: line-through; }
-.tab-label { overflow: hidden; text-overflow: ellipsis; }
+/* a long title cut at the edge, no "…": the tab says it is cut */
+.tab-label { overflow: hidden; text-overflow: clip; }
 .tab-close { border: 0; background: transparent; padding: 0 5px; font-size: 13px; line-height: 1.2; color: var(--muted); border-radius: 4px; }
 .tab-close:hover { background: var(--line); color: var(--fg); }
 /* the other side: the note to read, beside the drawer; the side in front keeps its place */

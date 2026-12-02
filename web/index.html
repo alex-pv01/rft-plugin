@@ -432,37 +432,9 @@
   <!-- where a tab being dragged will open: the other side, or the place a new one takes -->
   <div id="tab-drop" class="tab-drop" hidden></div>
   <aside id="drawer" hidden>
-    <!-- the tabs of the side in front: what is open in the drawer (web/tabs.js) -->
-    <div id="drawer-tabs" class="tabs" role="tablist" aria-label="Open in the drawer" hidden></div>
-    <!-- on a phone, the notes open, listed by the drawer's button that counts them -->
-    <div id="tab-list" class="tab-list" role="dialog" aria-label="Open notes" hidden>
-      <div class="tab-list-head"><strong>Open</strong><button id="tab-list-close" type="button" aria-label="Close the list" title="Close">✕</button></div>
-      <div id="tab-list-items"></div>
-    </div>
-    <!-- a concept's artifact, when its concept was clicked: in the drawer's place of a note (web/artifacts.js) -->
-    <section id="artifact-view" hidden aria-label="The concept's artifact">
-      <div class="drawer-head">
-        <div id="art-path" class="drawer-concept"></div>
-        <span class="drawer-actions">
-          <button id="art-tree" class="icon-btn" aria-label="Show in tree" title="Show in tree: the concept's start note, its region highlighted">
-            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5M6 17v-5h12v5"/><circle cx="12" cy="5" r="2.6" fill="currentColor" stroke="none"/><circle cx="6" cy="19" r="2.6" fill="currentColor" stroke="none"/><circle cx="18" cy="19" r="2.6" fill="currentColor" stroke="none"/></svg>
-          </button>
-          <button id="art-focus" class="icon-btn" aria-label="Focus" title="Focus: show only this concept's subtree">
-            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.6" fill="currentColor" stroke="none"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
-          </button>
-          <button id="art-close" title="Close">✕</button>
-        </span>
-      </div>
-      <h2 id="art-title" class="art-title"></h2>
-      <p id="art-summary" class="art-summary muted" hidden></p>
-      <p id="art-state" class="art-state"></p>
-      <div id="art-subs" class="art-subs" hidden></div>
-      <div id="art-frame" class="art-frame" hidden></div>
-    </section>
-    <div id="drawer-concept" class="drawer-concept"></div>
-    <div id="drawer-code" class="drawer-code muted" hidden></div>
-    <div class="drawer-head">
-      <span id="drawer-meta" class="muted"></span>
+    <!-- the drawer's top, kept in view as the note scrolls: the tabs of the side in front (web/tabs.js), and the note's tools -->
+    <div id="drawer-bar" class="drawer-bar">
+      <div id="drawer-tabs" class="tabs" role="tablist" aria-label="Open in the drawer" hidden></div>
       <span class="drawer-actions">
         <button id="drawer-type" class="icon-btn" hidden aria-label="Change type" title="Change the note's type: it gets a new id of that type, and links to it follow">
           <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 18.93A8 8 0 1 1 18.93 8"/><path d="M20 4.1L18.93 8l-3.9-1"/><circle cx="12" cy="12" r="3"/></svg>
@@ -500,9 +472,42 @@
         <button id="drawer-close" title="Close" aria-label="Close the note">✕</button>
       </span>
     </div>
-    <div id="drawer-priority" class="drawer-priority" hidden></div>
-    <div id="drawer-verify" class="drawer-verify" hidden></div>
-    <div id="drawer-dates" class="drawer-dates" hidden></div>
+    <!-- on a phone, the notes open, listed by the drawer's button that counts them -->
+    <div id="tab-list" class="tab-list" role="dialog" aria-label="Open notes" hidden>
+      <div class="tab-list-head"><strong>Open</strong><button id="tab-list-close" type="button" aria-label="Close the list" title="Close">✕</button></div>
+      <div id="tab-list-items"></div>
+    </div>
+    <!-- a concept's artifact, when its concept was clicked: in the drawer's place of a note (web/artifacts.js) -->
+    <section id="artifact-view" hidden aria-label="The concept's artifact">
+      <div class="drawer-head">
+        <div id="art-path" class="drawer-concept"></div>
+        <span class="drawer-actions">
+          <button id="art-tree" class="icon-btn" aria-label="Show in tree" title="Show in tree: the concept's start note, its region highlighted">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5M6 17v-5h12v5"/><circle cx="12" cy="5" r="2.6" fill="currentColor" stroke="none"/><circle cx="6" cy="19" r="2.6" fill="currentColor" stroke="none"/><circle cx="18" cy="19" r="2.6" fill="currentColor" stroke="none"/></svg>
+          </button>
+          <button id="art-focus" class="icon-btn" aria-label="Focus" title="Focus: show only this concept's subtree">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.6" fill="currentColor" stroke="none"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg>
+          </button>
+          <button id="art-close" title="Close">✕</button>
+        </span>
+      </div>
+      <h2 id="art-title" class="art-title"></h2>
+      <p id="art-summary" class="art-summary muted" hidden></p>
+      <p id="art-state" class="art-state"></p>
+      <div id="art-subs" class="art-subs" hidden></div>
+      <div id="art-frame" class="art-frame" hidden></div>
+    </section>
+    <div id="drawer-concept" class="drawer-concept"></div>
+    <div id="drawer-code" class="drawer-code muted" hidden></div>
+    <div class="drawer-head">
+      <span id="drawer-meta" class="muted"></span>
+    </div>
+    <!-- the note's priority, dates and verification: one row, wrapped when narrow -->
+    <div id="drawer-props" class="drawer-props">
+      <div id="drawer-priority" class="drawer-priority" hidden></div>
+      <div id="drawer-dates" class="drawer-dates" hidden></div>
+      <div id="drawer-verify" class="drawer-verify" hidden></div>
+    </div>
     <p id="hl-hint" class="hl-hint" hidden>Highlighter on: select text to highlight it; select or click a highlight to take it out. <kbd>Esc</kbd> turns it off.</p>
     <p id="edit-nokey" class="edit-nokey" hidden>To edit or add notes, open the address <code>/rft</code> printed (it ends in
       <code>?token=…</code>) once: this browser then remembers its key.</p>
