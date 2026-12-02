@@ -759,6 +759,55 @@ class PhoneTest(unittest.TestCase):
         self.assertEqual(m.js("[...document.querySelectorAll('#drawer-tabs .tab-id')].map(e => e.textContent)"), ["E07", "E04"])
         self.assertEqual(m.errors, [])
 
+    def test_desk_bar_is_one_line(self):
+        """On any desk width the bar keeps one line, the queue's button shown too, nothing past the
+        window's edge: the counts drop whole, piece by piece; below 940 px the search box is a
+        magnifier that opens over the bar's end when clicked. Filters and Agents are icons; the text
+        size is one button whose row opens under it (the user's asks)."""
+        self.desk()
+        self.screen([page("tree")])
+        self.b.js("document.getElementById('jobs-toggle').hidden = false")
+        LAID = """(() => {
+          const bar = document.getElementById('bar'), mid = e => { const r = e.getBoundingClientRect(); return (r.top + r.bottom) / 2 }
+          const kids = [...bar.querySelectorAll('#bar > *, #bar-more > *')].filter(e => e.getClientRects().length && getComputedStyle(e).position !== 'absolute')
+          const c = document.getElementById('counts').getBoundingClientRect()
+          const pieces = [...document.querySelectorAll('#counts > span')].map(s => s.getBoundingClientRect())
+          return { rows: new Set(kids.map(e => Math.round(mid(e) / 8))).size, right: Math.max(...kids.map(e => e.getBoundingClientRect().right)),
+                   cut: pieces.filter(r => r.top < c.bottom - 1 && r.right > c.right + 0.5).length,
+                   shown: pieces.filter(r => r.top < c.bottom - 1).length }
+        })()"""
+        for w in (1600, 1200, 940, 850, 760, 701):
+            self.desk(w, 700)
+            time.sleep(0.3)
+            m = self.b.js(LAID)
+            self.assertEqual(m["rows"], 1, (w, m))
+            self.assertLessEqual(m["right"], w, (w, m))
+            self.assertEqual(m["cut"], 0, (w, m))
+            if w == 1600:
+                self.assertEqual(m["shown"], 4, m)
+        # 760: the magnifier opens the search box over the bar's end
+        self.b.call("Emulation.setFocusEmulationEnabled", enabled=True)
+        self.click_el("#search")
+        self.assertEqual(self.b.js("[document.activeElement.id, getComputedStyle(document.activeElement).position]"), ["search", "absolute"])
+        self.assertGreater(self.b.js("document.getElementById('search').getBoundingClientRect().width"), 150)
+        self.b.js("document.activeElement.blur()")
+        self.b.call("Emulation.setFocusEmulationEnabled", enabled=False)
+        # icons, named
+        self.desk()
+        self.assertEqual(self.b.js("['filters-toggle', 'agents-open'].map(id => { const b = document.getElementById(id); return [b.getAttribute('aria-label'), b.textContent.trim(), !!b.querySelector('svg')] })"),
+                         [["Filters", "", True], ["Agents…", "", True]])
+        # the text size: its row under one button
+        ROW = "getComputedStyle(document.getElementById('font-row')).display"
+        self.assertEqual(self.b.js(ROW), "none")
+        self.click_el("#font-menu")
+        self.assertEqual(self.b.js(ROW), "flex")
+        self.click_el("#font-up")
+        self.assertEqual(self.b.js("[document.getElementById('font-size').textContent, document.getElementById('font-menu').title]"), ["110 %", "Text size: 110 %"])
+        self.click_el("#font-down")
+        self.click_at(300, 500)
+        self.assertEqual(self.b.js(ROW), "none")
+        self.assertEqual(self.b.errors, [])
+
     def test_desk_note_tools_are_a_menu(self):
         """On a desk the note's tools are a menu behind ⋯, ✕ beside it; with one note open its
         concept path is in the top band, level with them, and under the tabs once there are two

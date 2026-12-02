@@ -193,8 +193,9 @@
     syncTitle()
     const c = { direction: 0, experiment: 0, reference: 0, theory: 0 }
     for (const n of tree.nodes) c[n.type] = (c[n.type] || 0) + 1
-    document.getElementById('counts').textContent =
-      `${c.direction} directions · ${c.experiment} experiments · ${c.reference} references · ${c.theory} theory notes`
+    // one piece each: on a narrow desk the bar keeps one line and drops the pieces that do not fit
+    document.getElementById('counts').replaceChildren(...[`${c.direction} directions`, `${c.experiment} experiments`, `${c.reference} references`, `${c.theory} theory notes`]
+      .map((t, i) => Object.assign(document.createElement('span'), { textContent: i ? ` · ${t}` : t })))
   }
 
   /** The page's title: the root note's concept when it declares one, else the project. */
@@ -2260,7 +2261,10 @@
     const status = document.getElementById('filter-status')
     status.hidden = n === 0
     document.getElementById('filter-count').textContent = `${n} filter${n === 1 ? '' : 's'} active · ${matchSet.size} of ${tree.nodes.length} notes`
-    document.getElementById('filters-toggle').textContent = n ? `Filters (${n})` : 'Filters'
+    // an icon: the count in its name (a phone's ⋯ shows the name), tinted while filters are on
+    const ft = document.getElementById('filters-toggle')
+    ft.setAttribute('aria-label', n ? `Filters (${n})` : 'Filters')
+    ft.classList.toggle('on', n > 0)
     document.querySelectorAll('input[name="fmode"]').forEach(r => { r.checked = r.value === filters.mode })
     document.querySelectorAll('input[data-ftype]').forEach(c => { c.checked = !filters.hiddenTypes.includes(c.dataset.ftype) })
     document.querySelectorAll('[data-tagmode]').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.tagmode === filters.tagMode)))
@@ -2344,6 +2348,7 @@
     font = FONT_STEPS.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a), 1)
     document.documentElement.style.setProperty('--font-scale', String(font))
     document.getElementById('font-size').textContent = `${Math.round(font * 100)} %`
+    document.getElementById('font-menu').title = `Text size: ${Math.round(font * 100)} %`
     if (save) store.set('font', font)
     scheduleLabels()
     if (tree) drawCalendar()
@@ -2351,6 +2356,13 @@
   const stepFont = d => setFont(FONT_STEPS[Math.max(0, Math.min(FONT_STEPS.length - 1, FONT_STEPS.indexOf(font) + d))])
   document.getElementById('font-down').addEventListener('click', () => stepFont(-1))
   document.getElementById('font-up').addEventListener('click', () => stepFont(1))
+  // on a desk the text size is one button whose row opens under it; a press elsewhere or Esc shuts it
+  const fontMenu = document.getElementById('font-menu')
+  const fontGroup = fontMenu.parentElement
+  const setFontOpen = on => { fontGroup.classList.toggle('open', on); fontMenu.setAttribute('aria-expanded', String(on)) }
+  fontMenu.addEventListener('click', () => setFontOpen(!fontGroup.classList.contains('open')))
+  document.addEventListener('pointerdown', ev => { if (fontGroup.classList.contains('open') && !fontGroup.contains(ev.target)) setFontOpen(false) }, true)
+  document.addEventListener('keydown', ev => { if (ev.key === 'Escape' && fontGroup.classList.contains('open')) { setFontOpen(false); fontMenu.focus() } })
   // Fit, then Centre on root, then Fit again; a pan or zoom by hand brings it back to Fit
   let viewNext = 'fit'
   function setViewNext(v) {

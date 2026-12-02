@@ -46,6 +46,47 @@ button:disabled:hover { border-color: var(--line); }
 #bar .ico { width: 19px; height: 19px; }
 #search { margin-left: auto; min-width: 180px; padding: 4px 8px; border-radius: 6px; font: inherit;
   border: 1px solid var(--line); background: var(--bg); color: var(--fg); }
+/* the text size: a phone's ⋯ shows its row itself; on a desk one button opens it (below) */
+#font-menu { display: none; }
+.font-row { display: contents; }
+#filters-toggle.on { color: var(--accent); }
+/* on a desk the bar keeps one line: the counts drop, piece by piece, then the search box and the
+   title narrow; the text size is one button whose row opens under it */
+@media (min-width: 701px) {
+  #bar { flex-wrap: nowrap; }
+  #bar h1 { flex: 0 1 auto; min-width: 3em; overflow: hidden; white-space: nowrap; }
+  #counts { flex: 0 100 auto; min-width: 0; display: flex; flex-wrap: wrap; height: 1.4em; line-height: 1.4em; overflow: hidden; white-space: pre; }
+  /* an empty first piece: the first count drops whole, as the others do, rather than being cut */
+  #counts::before { content: ""; flex: none; width: 1px; height: 1.4em; }
+  #bar .group, #bar > button, #bar > .live { flex: none; }
+  #bar > #search { flex: 0 1 16em; min-width: 6em; }
+  #font-menu { display: inline-flex; }
+  .font-group { position: relative; }
+  .font-row { display: none; position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); z-index: 31; align-items: center;
+    gap: 4px; padding: 6px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); white-space: nowrap;
+    box-shadow: 0 6px 24px light-dark(#1f232833, #000000aa); }
+  .font-group.open > .font-row { display: flex; }
+  #font-menu[aria-expanded="true"] { border-color: var(--accent); color: var(--accent); }
+}
+/* a narrow desk: tighter, and the search box a magnifier that opens over the bar's end when used */
+@media (min-width: 701px) and (max-width: 940px) {
+  #bar { position: relative; gap: 6px; padding: 8px; }
+  #bar .icon-btn { padding: 5px 6px; }
+  #bar .pages button { padding: 4px 7px; }
+  #bar > #search { flex: none; width: 2.3em; min-width: 0; padding: 4px 0 4px 2.3em; cursor: pointer;
+    background: var(--bg) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23868e96' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='10.5' cy='10.5' r='6.5'/%3E%3Cpath d='M15.5 15.5 21 21'/%3E%3C/svg%3E") no-repeat 0.55em center / 1.1em; }
+  #bar > #search::placeholder { color: transparent; }
+  #bar > #search:focus, #bar > #search:not(:placeholder-shown) { position: absolute; right: 52px; top: 50%; transform: translateY(-50%);
+    width: min(18em, 50vw); z-index: 32; cursor: text; }
+  #bar > #search:focus::placeholder { color: var(--muted); }
+}
+@media (min-width: 701px) and (max-width: 820px) {
+  #bar { gap: 3px; padding: 8px 6px; }
+  #bar .group { gap: 2px; }
+  #bar .icon-btn, #bar #theme { padding: 5px 4px; }
+  #bar .pages button { padding: 4px 4px; }
+  #bar h1 { min-width: 2em; }
+}
 .live { width: 8px; height: 8px; border-radius: 50%; background: var(--discussed); }
 .live.on { background: var(--done); }
 .live.off { background: var(--dropped); }
@@ -1469,12 +1510,13 @@ main:has(#drawer:not([hidden])) #slides { right: min(var(--drawers-w), 92vw); }
   #bar #bar-more .ico, #bar-more #theme svg { width: 22px; height: 22px; flex: none; }
   #bar-more .group[aria-label="Text size"] { flex-direction: row; align-items: center; padding-left: 48px; }
   #bar-more .group[aria-label="Text size"]::before { content: "Text size"; flex: 1; }
-  #bar #bar-more .group[aria-label="Text size"] > button { width: 48px; justify-content: center; padding: 0; font-size: 16px; }
+  #bar #bar-more #font-menu { display: none; }
+  #bar #bar-more .group[aria-label="Text size"] .font-row > button { display: flex; align-items: center; justify-content: center; width: 48px; min-height: 48px;
+    padding: 0; border: 0; border-radius: 10px; background: none; color: var(--fg); font-size: 16px; }
   #bar-more #font-size { font-size: 14px; }
   #bar-more .group[aria-label="Filters"] { flex-direction: row; flex-wrap: wrap; align-items: center; }
   /* labels in one column: after a symbol's room where a row has none */
-  #bar #bar-more #filters-toggle { width: auto; flex: 1 1 auto; padding-left: 48px; }
-  #bar #bar-more #agents-open { padding-left: 48px; }
+  #bar #bar-more #filters-toggle { width: auto; flex: 1 1 auto; }
   #bar-more .filter-status { padding: 0 12px; font-size: 14px; }
 
   /* a note, the filters, the scratchpad, the queue, a notebook: each the whole page */
