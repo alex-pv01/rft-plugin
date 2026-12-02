@@ -549,6 +549,9 @@ class PhoneTest(unittest.TestCase):
         self.click_at(x, y, modifiers, button)
 
     def click_el(self, selector, modifiers=0, button="left"):
+        # a tool of the note's menu, shut (a desk's ⋯): the menu opened first, as a person does
+        if self.b.js("(() => { const e = document.querySelector(%s); return Boolean(e && e.closest('#drawer-tools') && !e.getClientRects().length) })()" % json.dumps(selector)):
+            self.click_el("#drawer-more")
         x, y = self.b.js("(() => { const r = document.querySelector(%s).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()" % json.dumps(selector))
         self.click_at(x, y, modifiers, button)
 
@@ -755,6 +758,45 @@ class PhoneTest(unittest.TestCase):
         self.assertTrue(m.wait("document.querySelectorAll('#drawer-tabs .tab').length === 2"), "the × did not close its tab")
         self.assertEqual(m.js("[...document.querySelectorAll('#drawer-tabs .tab-id')].map(e => e.textContent)"), ["E07", "E04"])
         self.assertEqual(m.errors, [])
+
+    def test_desk_note_tools_are_a_menu(self):
+        """On a desk the note's tools are a menu behind ⋯, ✕ beside it; with one note open its
+        concept path is in the top band, level with them, and under the tabs once there are two
+        (the user's asks)."""
+        self.desk()
+        self.screen([page("tree")])
+        self.click_node("E04")
+        self.assertTrue(self.b.wait(f"{self.FRONT} === 'E04'"))
+        OPEN = "document.querySelector('#drawer-bar .drawer-actions').classList.contains('open')"
+        SHOWN = "[...document.querySelectorAll('#drawer-tools > .icon-btn')].filter(e => e.getClientRects().length).map(e => e.getAttribute('aria-label'))"
+        LEVEL = ("(() => { const p = document.getElementById('drawer-concept'), m = document.getElementById('drawer-more').getBoundingClientRect(), r = p.getBoundingClientRect();"
+                 " return [p.parentElement.id, Math.abs((r.top + r.bottom) / 2 - (m.top + m.bottom) / 2) < 6] })()")
+        self.assertEqual(self.b.js(LEVEL), ["drawer-bar", True])
+        self.assertEqual(self.b.js(SHOWN), [])
+        self.click_el("#drawer-more")
+        self.assertTrue(self.b.js(OPEN))
+        self.assertEqual(self.b.js("document.getElementById('drawer-more').getAttribute('aria-expanded')"), "true")
+        self.assertIn("Full width", self.b.js(SHOWN))
+        self.assertIn("Add a child note", self.b.js(SHOWN))
+        # Esc shuts it; a press elsewhere too
+        self.key("Escape")
+        self.assertFalse(self.b.js(OPEN))
+        self.click_el("#drawer-more")
+        self.click_at(200, 500)
+        self.assertFalse(self.b.js(OPEN))
+        # a tool chosen: it runs, the menu shuts
+        self.click_el("#drawer-full")
+        self.assertTrue(self.b.js("document.querySelector('main').classList.contains('drawers-full')"))
+        self.assertFalse(self.b.js(OPEN))
+        self.click_el("#drawer-full")
+        self.assertFalse(self.b.js("document.querySelector('main').classList.contains('drawers-full')"))
+        # two notes: the tabs in the band, the concept path under it
+        self.click_node("E07", modifiers=2)
+        self.assertTrue(self.b.wait(f"{self.FRONT} === 'E07'"))
+        self.assertEqual(self.b.js("document.getElementById('drawer-concept').parentElement.id"), "drawer")
+        self.assertLess(self.b.js("document.getElementById('drawer-bar').getBoundingClientRect().bottom"),
+                        self.b.js("document.getElementById('drawer-concept').getBoundingClientRect().top") + 1)
+        self.assertEqual(self.b.errors, [])
 
     def test_desk_notebook_pane_is_over_the_drawer(self):
         """The notebook's pane over a drawer wide enough to reach under it: the pane is on top, the

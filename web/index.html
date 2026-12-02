@@ -436,6 +436,11 @@
     <div id="drawer-bar" class="drawer-bar">
       <div id="drawer-tabs" class="tabs" role="tablist" aria-label="Open in the drawer" hidden></div>
       <span class="drawer-actions">
+        <!-- on a desk the note's tools are a menu behind this button (a phone shows them as a row of chips) -->
+        <button id="drawer-more" class="icon-btn" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="drawer-tools" aria-label="Note" title="The note's tools">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/></svg>
+        </button>
+        <span id="drawer-tools" class="drawer-tools" role="menu" aria-label="The note's tools">
         <button id="drawer-type" class="icon-btn" hidden aria-label="Change type" title="Change the note's type: it gets a new id of that type, and links to it follow">
           <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M16 18.93A8 8 0 1 1 18.93 8"/><path d="M20 4.1L18.93 8l-3.9-1"/><circle cx="12" cy="12" r="3"/></svg>
         </button>
@@ -469,6 +474,7 @@
           <svg class="ico grow on" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 4H4v5M15 4h5v5M9 20H4v-5M15 20h5v-5"/></svg>
           <svg class="ico shrink" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9h5V4M20 9h-5V4M4 15h5v5M20 15h-5v5"/></svg>
         </button>
+        </span>
         <button id="drawer-close" title="Close" aria-label="Close the note">✕</button>
       </span>
     </div>

@@ -177,15 +177,24 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
    notebook's pane, over the drawer, covers all of it (a phone's toolbars fixed over its page bar
    need the drawer's layers to reach out) */
 @media (min-width: 701px) { #drawer, #side { isolation: isolate; } }
-/* on a desk, the note's tools one joined group: no gaps, a thin line between two; a tool that is on, tinted */
+/* one note open: its concept path in the band, level with the note's menu */
+.drawer-bar > .drawer-concept { flex: 1 1 8em; min-width: 0; align-self: center; margin: 0; padding: 0 0 5px 8px; }
+/* on a desk, the note's tools a menu behind ⋯ (each with its name); ✕ beside it */
 @media (min-width: 701px) {
-  #drawer-bar > .drawer-actions { gap: 0; margin-bottom: 5px; padding: 0; border: 1px solid var(--line); border-radius: 6px;
-    overflow: hidden; background: var(--bg); }
-  #drawer-bar > .drawer-actions > button { border: 0; border-radius: 0; padding: 4px 6px; background: transparent; }
-  #drawer-bar > .drawer-actions > button:not([hidden]) ~ button { border-left: 1px solid var(--line); }
-  #drawer-bar > .drawer-actions > button:hover { background: var(--line); }
-  #drawer-bar > .drawer-actions > button[aria-pressed="true"] { border-color: var(--line); color: var(--accent);
-    background: color-mix(in oklab, var(--accent) 16%, transparent); }
+  #drawer-bar > .drawer-actions { position: relative; gap: 2px; margin-bottom: 4px; }
+  .drawer-tools { display: none; position: absolute; top: calc(100% + 4px); right: 0; z-index: 6; flex-direction: column;
+    min-width: 13em; padding: 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
+    box-shadow: 0 6px 24px light-dark(#1f232833, #000000aa); }
+  .drawer-actions.open > .drawer-tools { display: flex; }
+  .drawer-tools > .icon-btn { justify-content: flex-start; gap: 10px; width: 100%; padding: 5px 10px; border: 0; border-radius: 6px;
+    background: transparent; font-size: 13px; white-space: nowrap; }
+  .drawer-tools > .icon-btn:hover, .drawer-tools > .icon-btn:focus-visible { background: var(--line); outline: none; }
+  .drawer-tools > .icon-btn::after { content: attr(aria-label); }
+  .drawer-tools > .icon-btn[aria-pressed="true"] { color: var(--accent); }
+  .drawer-actions.open > #drawer-more { border-color: var(--accent); color: var(--accent); }
+  /* no tool to show (the static page): no ⋯ */
+  .drawer-actions:not(:has(> .drawer-tools > .icon-btn:not([hidden]))) > #drawer-more { display: none; }
+}
 }
 /* the note's line keeps a readable width: the actions go under it when the drawer is narrow */
 #drawer-meta { flex: 1 1 16em; }
@@ -1529,8 +1538,10 @@ main:has(#drawer:not([hidden])) #slides { right: min(var(--drawers-w), 92vw); }
   #drawer .drawer-actions { gap: 8px; overflow-x: auto; scrollbar-width: none; }
   #drawer > .drawer-bar > .drawer-actions { order: -1; position: sticky; top: 0; z-index: 4; margin: 0 -16px 6px; padding: 8px 12px;
     background: var(--panel); border-bottom: 1px solid var(--line); }
-  #drawer .drawer-actions > .icon-btn { flex: none; gap: 6px; min-height: 44px; padding: 0 14px; border-radius: 22px; white-space: nowrap; font-size: 14px; }
-  #drawer .drawer-actions > .icon-btn::after { content: attr(aria-label); }
+  #drawer .drawer-actions .icon-btn { flex: none; gap: 6px; min-height: 44px; padding: 0 14px; border-radius: 22px; white-space: nowrap; font-size: 14px; }
+  #drawer .drawer-actions .icon-btn::after { content: attr(aria-label); }
+  #drawer .drawer-tools { display: contents; }
+  #drawer-more { display: none !important; }
   #drawer-close, #art-close { order: -1; position: sticky; left: 0; z-index: 1; flex: none; width: 44px; height: 44px; padding: 0;
     border-radius: 22px; font-size: 17px; background: var(--panel); }
   #drawer-edit { order: 1; } #drawer-hl { order: 2; } #drawer-add { order: 3; } #drawer-notebook { order: 4; }

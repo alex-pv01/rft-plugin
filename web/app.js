@@ -1749,6 +1749,22 @@
   // the other side's tab strip as tall as the drawer's top band (the note's tools make it taller): their lines level
   const barEl = document.getElementById('drawer-bar')
   if (window.ResizeObserver) new ResizeObserver(() => sideEl.style.setProperty('--bar-h', `${barEl.offsetHeight}px`)).observe(barEl)
+  // on a desk, the note's tools behind ⋯: a tool chosen, a press elsewhere or Esc shuts the menu
+  const moreBtn = document.getElementById('drawer-more')
+  const actionsEl = moreBtn.parentElement
+  function setToolsOpen(on) {
+    actionsEl.classList.toggle('open', on)
+    moreBtn.setAttribute('aria-expanded', String(on))
+  }
+  moreBtn.addEventListener('click', () => setToolsOpen(!actionsEl.classList.contains('open')))
+  document.getElementById('drawer-tools').addEventListener('click', ev => { if (ev.target.closest('button')) setToolsOpen(false) })
+  document.addEventListener('pointerdown', ev => { if (actionsEl.classList.contains('open') && !actionsEl.contains(ev.target)) setToolsOpen(false) }, true)
+  document.addEventListener('keydown', ev => {
+    if (ev.key !== 'Escape' || !actionsEl.classList.contains('open')) return
+    ev.stopPropagation()
+    setToolsOpen(false)
+    moreBtn.focus()
+  }, true)
   let sideShown = null // what the other side draws: { name, body }
   let dragTab = null // the tab being dragged: { side, i }
 
@@ -1830,6 +1846,11 @@
     const front = tabs.sides[tabs.focus]
     drawStrip(tabsBox, tabs.focus)
     tabsBox.hidden = !(front.tabs.length > 1 || tabs.sides.length > 1)
+    // one note: its concept path in the top band, level with its menu; with tabs, under them
+    const path = document.getElementById('drawer-concept')
+    if (tabsBox.hidden && path.parentElement !== barEl) tabsBox.after(path)
+    else if (!tabsBox.hidden && path.parentElement === barEl) document.getElementById('drawer-code').before(path)
+    frontInView(tabsBox) // shown just now: its width only now known
     const o = T.other(tabs)
     if (o != null) drawStrip(sideTabs, o)
     const n = T.all(tabs).length
