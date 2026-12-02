@@ -51,7 +51,8 @@
        so they sit in the bar as before -->
   <div id="bar-more" aria-label="View options">
   <div class="bar-more-head"><strong id="bar-more-title"></strong><span id="bar-more-counts" class="muted"></span></div>
-  <div class="group tree-only" role="group" aria-label="View">
+  <!-- the tree's own controls, joined (the tree and the concepts pages; on a desk the other pages keep their place empty) -->
+  <div class="group tree-only joined" role="group" aria-label="Tree view">
     <!-- each toggle shows the symbol of its state (or of what a click does); its tooltip names it -->
     <button id="layout" class="cycle icon-btn" title="Layout: Top-down (click: Left-right)" aria-label="Layout: Top-down (click: Left-right)">
       <svg data-v="td" class="ico on" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 7v5M6 17v-5h12v5"/><circle cx="12" cy="5" r="2.6" fill="currentColor" stroke="none"/><circle cx="6" cy="19" r="2.6" fill="currentColor" stroke="none"/><circle cx="18" cy="19" r="2.6" fill="currentColor" stroke="none"/></svg>
@@ -66,6 +67,14 @@
       <svg data-v="expand" class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 8l5-5 5 5M7 16l5 5 5-5"/><path d="M5 12h14" stroke-dasharray="2 3"/></svg>
       <svg data-v="collapse" class="ico on" viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3l5 5 5-5M7 21l5-5 5 5"/><path d="M5 12h14" stroke-dasharray="2 3"/></svg>
     </button>
+    <button id="cmode" class="cycle icon-btn" title="Concept overlay: off (click: regions)" aria-label="Concept overlay: off (click: regions)">
+      <svg data-v="off" class="ico on" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="7" stroke-dasharray="3 2.6" opacity="0.6"/><path d="M5 20L19 4"/></svg>
+      <svg data-v="regions" class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="3.5" width="11" height="17" rx="5.5" fill="#f783ac" fill-opacity="0.35" stroke="#f783ac"/><rect x="11" y="7" width="10.5" height="13" rx="5.2" fill="#3bc9db" fill-opacity="0.35" stroke="#3bc9db"/></svg>
+      <svg data-v="arrows" class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 11.2L18 6M15.4 9.9L18 6l-4.7-.6" stroke="#f783ac"/><path d="M6.5 12.8L18 18M13.3 18.6L18 18l-2.6-3.9" stroke="#3bc9db"/><circle cx="4.5" cy="12" r="2.6" fill="currentColor" stroke="none"/></svg>
+    </button>
+    <button id="origins-toggle" class="icon-btn" aria-pressed="false" aria-label="Came from" title="Came from: dashed links from where each moved note came from">
+      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="17" r="2.6" fill="currentColor" stroke="none"/><path d="M7 14.5C9 7 15 5 18.5 7.5" stroke-dasharray="2.4 2.4"/><circle cx="19" cy="9" r="2.6" fill="currentColor" stroke="none"/></svg>
+    </button>
   </div>
   <!-- the text size: on a desk one button whose row opens under it; a phone's ⋯ shows the row itself -->
   <div class="group font-group" role="group" aria-label="Text size">
@@ -77,18 +86,6 @@
       <span id="font-size" class="muted" title="Text size">100 %</span>
       <button id="font-up" title="Larger text">A+</button>
     </span>
-  </div>
-  <div class="group tree-only" role="group" aria-label="Concepts">
-    <button id="cmode" class="cycle icon-btn" title="Concept overlay: off (click: regions)" aria-label="Concept overlay: off (click: regions)">
-      <svg data-v="off" class="ico on" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="7" stroke-dasharray="3 2.6" opacity="0.6"/><path d="M5 20L19 4"/></svg>
-      <svg data-v="regions" class="ico" viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="3.5" width="11" height="17" rx="5.5" fill="#f783ac" fill-opacity="0.35" stroke="#f783ac"/><rect x="11" y="7" width="10.5" height="13" rx="5.2" fill="#3bc9db" fill-opacity="0.35" stroke="#3bc9db"/></svg>
-      <svg data-v="arrows" class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 11.2L18 6M15.4 9.9L18 6l-4.7-.6" stroke="#f783ac"/><path d="M6.5 12.8L18 18M13.3 18.6L18 18l-2.6-3.9" stroke="#3bc9db"/><circle cx="4.5" cy="12" r="2.6" fill="currentColor" stroke="none"/></svg>
-    </button>
-  </div>
-  <div class="group tree-only" role="group" aria-label="Came from">
-    <button id="origins-toggle" class="icon-btn" aria-pressed="false" aria-label="Came from" title="Came from: dashed links from where each moved note came from">
-      <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="17" r="2.6" fill="currentColor" stroke="none"/><path d="M7 14.5C9 7 15 5 18.5 7.5" stroke-dasharray="2.4 2.4"/><circle cx="19" cy="9" r="2.6" fill="currentColor" stroke="none"/></svg>
-    </button>
   </div>
   <div class="group" role="group" aria-label="Filters">
     <button id="filters-toggle" class="icon-btn" aria-expanded="false" aria-controls="filters" aria-label="Filters" title="Filters: which notes the tree, the kanban and the calendar show"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 5h17l-6.5 8v5.5l-4 2V13z"/></svg></button>

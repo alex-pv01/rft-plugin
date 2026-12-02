@@ -785,6 +785,21 @@ class PhoneTest(unittest.TestCase):
             self.assertEqual(m["cut"], 0, (w, m))
             if w == 1600:
                 self.assertEqual(m["shown"], 4, m)
+        # the tree's own controls one group, the text size after it; on the pages without them their
+        # place stays, so the other buttons keep theirs (the user's asks)
+        self.desk(900, 700)
+        self.assertEqual(self.b.js("[...document.querySelector('#bar .tree-only').children].map(e => e.id)"), ["layout", "fit", "fold-all", "cmode", "origins-toggle"])
+        self.assertEqual(self.b.js("document.querySelector('#bar .tree-only').nextElementSibling.id || document.querySelector('#bar .tree-only').nextElementSibling.querySelector('button').id"), "font-menu")
+        PLACES = "['font-menu', 'filters-toggle', 'agents-open', 'search', 'theme'].map(id => Math.round(document.getElementById(id).getBoundingClientRect().left))"
+        places = {}
+        for p in ("tree", "concepts", "kanban", "calendar", "manuscript", "slides"):
+            self.b.js(page(p))
+            time.sleep(0.3)
+            places[p] = self.b.js(PLACES)
+        self.assertEqual(len({tuple(v) for v in places.values()}), 1, places)
+        self.assertEqual(self.b.js("getComputedStyle(document.querySelector('#bar .tree-only')).visibility"), "hidden")
+        self.b.js(page("tree"))
+        self.desk(760, 700)
         # 760: the magnifier opens the search box over the bar's end
         self.b.call("Emulation.setFocusEmulationEnabled", enabled=True)
         self.click_el("#search")

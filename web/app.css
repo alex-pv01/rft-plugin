@@ -473,6 +473,16 @@ body[data-page="slides"] #legend-toggle { display: none !important; }
 #bar .pages button { padding: 5px 9px; border-radius: 0; margin-left: -1px; }
 #bar .pages button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
 #bar .pages button:last-child { border-radius: 0 6px 6px 0; }
+/* on a desk the tree's own controls are joined too; on the pages without them their place stays,
+   empty, so the bar's other buttons keep their places from page to page */
+@media (min-width: 701px) {
+  #bar .joined { gap: 0; }
+  #bar .joined > button { border-radius: 0; margin-left: -1px; }
+  #bar .joined > button:first-child { border-radius: 6px 0 0 6px; margin-left: 0; }
+  #bar .joined > button:last-child { border-radius: 0 6px 6px 0; }
+  #bar .joined > button:is([aria-pressed="true"], :hover, :focus-visible) { position: relative; z-index: 1; }
+  body:is([data-page="kanban"], [data-page="calendar"], [data-page="manuscript"], [data-page="slides"]) #bar .tree-only { display: flex !important; visibility: hidden; }
+}
 .pages button[aria-pressed="true"] { position: relative; font-weight: 600; background: var(--panel); }
 /* each page as its symbol alone (its name on hover), drawn as the favicon is: notes in their type's
    colour at their status's strength (.tone), concepts as overlapping regions in their colours, links and frames grey */
