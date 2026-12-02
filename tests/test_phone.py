@@ -245,9 +245,13 @@ def demo_vault(dst: Path):
 class Browser:
     """Headless Chromium over the DevTools protocol, with a phone's screen and touch."""
 
-    def __init__(self, profile: Path):
+    # a headless browser says it has no pointing device at all, and the page's (hover: hover) rules
+    # cannot be emulated: a browser told at its start that it has a mouse
+    MOUSE = "--blink-settings=primaryHoverType=2,availableHoverTypes=2,primaryPointerType=4,availablePointerTypes=4"
+
+    def __init__(self, profile: Path, mouse=False):
         self.ws = None
-        self.proc = procs.start([CHROME, "--headless=new", "--no-sandbox", "--disable-gpu", "--no-first-run",
+        self.proc = procs.start([CHROME, "--headless=new", "--no-sandbox", "--disable-gpu", "--no-first-run", *([self.MOUSE] if mouse else []),
                                  "--remote-debugging-port=0", f"--user-data-dir={profile}", "about:blank"],
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         try:
@@ -703,6 +707,86 @@ class PhoneTest(unittest.TestCase):
         self.click_el("#drawer-close")
         self.assertTrue(self.b.js("document.getElementById('drawer').hidden"))
         self.assertEqual(self.b.js(self.MARKED), [])
+        self.assertEqual(self.b.errors, [])
+
+    def test_desk_tabs_narrow_to_their_ids(self):
+        """Ten notes open: each tab narrows down to its id, kept whole, before the strip scrolls; a
+        cut title has no "…"; a tab's × shows only while the mouse is on that tab, and closes it
+        (the user's asks, as a browser's tabs)."""
+        self.desk()
+        self.screen([page("tree")])
+        ids = ["D00", "E01", "D01", "E02", "D02", "E07", "D03", "E04", "D04", "E05"]
+        self.b.js(tap_node(ids[0]))
+        for i in ids[1:]:
+            time.sleep(0.15)
+            self.b.js(tap_node(i, ctrl=True))
+        self.assertTrue(self.b.wait(f"document.querySelectorAll('#drawer-tabs .tab').length === {len(ids)}"))
+        shown = self.b.js("""[...document.querySelectorAll('#drawer-tabs .tab')].map(t => {
+          const id = t.querySelector('.tab-id'), r = id.getBoundingClientRect(), l = t.querySelector('.tab-label').getBoundingClientRect()
+          return [id.textContent, r.right <= l.right + 0.5, Math.round(t.getBoundingClientRect().width), getComputedStyle(t.querySelector('.tab-title')).textOverflow]
+        })""")
+        self.assertEqual([s[0] for s in shown], ids)
+        self.assertTrue(all(s[1] for s in shown), f"an id was cut: {shown}")
+        self.assertLess(max(s[2] for s in shown), 70, f"the tabs did not narrow: {shown}")
+        self.assertEqual({s[3] for s in shown}, {"clip"})
+        # the tab in front scrolled into view
+        self.assertTrue(self.b.js("(() => { const s = document.getElementById('drawer-tabs').getBoundingClientRect(), t = document.querySelector('#drawer-tabs .tab.on').getBoundingClientRect(); return t.left >= s.left - 0.5 && t.right <= s.right + 0.5 })()"))
+        self.assertEqual(self.b.errors, [])
+        # with a mouse (a browser of its own, told it has one): a tab's × only while the mouse is on that tab
+        (self.tmp / "profile-mouse").mkdir(exist_ok=True)
+        m = Browser(self.tmp / "profile-mouse", mouse=True)
+        self.addCleanup(m.close)
+        m.call("Emulation.setDeviceMetricsOverride", width=1400, height=900, deviceScaleFactor=1, mobile=False)
+        m.open(self.url)
+        m.js(tap_node("D02"))
+        for i in ("E07", "E04"):
+            time.sleep(0.15)
+            m.js(tap_node(i, ctrl=True))
+        self.assertTrue(m.wait("document.querySelectorAll('#drawer-tabs .tab').length === 3"))
+        seen = "[...document.querySelectorAll('#drawer-tabs .tab')].filter(t => getComputedStyle(t.querySelector('.tab-close')).visibility === 'visible').map(t => t.querySelector('.tab-id').textContent)"
+        m.call("Input.dispatchMouseEvent", type="mouseMoved", x=20, y=600)
+        self.assertEqual(m.js(seen), [])
+        x, y = m.js("(() => { const r = document.querySelector('#drawer-tabs .tab').getBoundingClientRect(); return [r.left + 8, r.top + r.height / 2] })()")
+        m.call("Input.dispatchMouseEvent", type="mouseMoved", x=x, y=y)
+        self.assertEqual(m.js(seen), ["D02"])
+        x, y = m.js("(() => { const r = document.querySelector('#drawer-tabs .tab .tab-close').getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()")
+        for kind in ("mouseMoved", "mousePressed", "mouseReleased"):
+            m.call("Input.dispatchMouseEvent", type=kind, x=x, y=y, button="left", clickCount=1)
+        self.assertTrue(m.wait("document.querySelectorAll('#drawer-tabs .tab').length === 2"), "the × did not close its tab")
+        self.assertEqual(m.js("[...document.querySelectorAll('#drawer-tabs .tab-id')].map(e => e.textContent)"), ["E07", "E04"])
+        self.assertEqual(m.errors, [])
+
+    def test_desk_notebook_pane_is_over_the_drawer(self):
+        """The notebook's pane over a drawer wide enough to reach under it: the pane is on top, the
+        drawer's top band (its tabs and tools) and the other side's tabs under it (the user's
+        report: the tabs showed over the notebook)."""
+        under = """(id => {
+          const pane = document.getElementById('nbpane').getBoundingClientRect()
+          const r = document.getElementById(id).getBoundingClientRect()
+          const x = Math.max(r.left, pane.left) + 20, y = r.top + r.height / 2
+          if (x > pane.right) return id + ' is not under the pane'
+          const e = document.elementFromPoint(x, y)
+          return e && e.closest('#nbpane') ? 'pane' : id + ' over the pane: ' + (e ? e.tagName + '#' + e.id + '.' + e.className : null)
+        })(%s)"""
+        self.desk()
+        self.screen([page("tree")])
+        self.click_node("D02")
+        self.click_node("E07", modifiers=2)
+        # the drawer over the whole page, its tabs and tools under the pane
+        self.click_el("#drawer-full")
+        self.b.js("document.getElementById('nbpane').hidden = false")  # as a note with a notebook opens it
+        bar = self.b.js(under % "'drawer-bar'")
+        self.b.js("document.getElementById('nbpane').hidden = true")
+        self.click_el("#drawer-full")
+        # a split over the whole page: the other side, on the left, under the pane
+        self.click_node("T01", modifiers=1)
+        self.assertTrue(self.b.wait(f"{self.SIDE} === 'T01'"))
+        self.click_el("#drawer-full")
+        self.b.js("document.getElementById('nbpane').hidden = false")
+        side = self.b.js(under % "'side-tabs'")
+        self.b.js("document.getElementById('nbpane').hidden = true")
+        self.click_el("#drawer-full")
+        self.assertEqual([bar, side], ["pane", "pane"])
         self.assertEqual(self.b.errors, [])
 
     def test_desk_note_window(self):

@@ -172,9 +172,11 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 /* the tab in front reaches over the band's bottom line, into the strip's own padding: no vertical scroll */
 .drawer-bar > .tabs { position: static; flex: 1 1 10em; min-width: 0; margin: 0 0 -1px; padding: 0 0 1px; overflow-y: hidden; border-bottom: 0; background: none; }
 .drawer-bar > .drawer-actions { margin-left: auto; padding-bottom: 5px; }
-/* its tabs narrow, as a browser's, before they scroll */
-.drawer-bar > .tabs > .tab { flex: 0 1 15em; min-width: 6em; }
 #side > .tabs { min-height: var(--bar-h, 0px); }
+/* on a desk, what is layered inside a side (its top band over its note) stays inside it: the
+   notebook's pane, over the drawer, covers all of it (a phone's toolbars fixed over its page bar
+   need the drawer's layers to reach out) */
+@media (min-width: 701px) { #drawer, #side { isolation: isolate; } }
 /* on a desk, the note's tools one joined group: no gaps, a thin line between two; a tool that is on, tinted */
 @media (min-width: 701px) {
   #drawer-bar > .drawer-actions { gap: 0; margin-bottom: 5px; padding: 0; border: 1px solid var(--line); border-radius: 6px;
@@ -1629,7 +1631,7 @@ dialog.agent-setup::backdrop { background: rgb(0 0 0 / 0.35); }
 }
 
 /* ---------------------------------------------------------------- tabs, a split drawer, the note window (web/tabs.js) */
-.tabs { display: flex; align-items: flex-end; gap: 2px; overflow-x: auto; scrollbar-width: thin; position: sticky; top: -10px; z-index: 5;
+.tabs { display: flex; align-items: flex-end; gap: 2px; overflow-x: auto; scrollbar-width: none; position: sticky; top: -10px; z-index: 5;
   margin: -10px -16px 8px; padding: 6px 8px 0; border-bottom: 1px solid var(--line); background: var(--panel); }
 .tabs[hidden] { display: none; }
 .tab { display: inline-flex; align-items: center; gap: 2px; flex: none; max-width: 15em; padding: 3px 2px 4px 9px; margin-bottom: -1px;
@@ -1639,10 +1641,21 @@ dialog.agent-setup::backdrop { background: rgb(0 0 0 / 0.35); }
 .tab.on { color: var(--fg); border-color: var(--line); background: var(--panel); }
 #drawer .tab.on { box-shadow: inset 0 2px 0 var(--accent); }
 .tab.gone .tab-label { text-decoration: line-through; }
-/* a long title cut at the edge, no "…": the tab says it is cut */
-.tab-label { overflow: hidden; text-overflow: clip; }
+/* a tab narrows, as a browser's, down to its id (and room for its ×) before the strip scrolls,
+   with no scrollbar (--id-n: the id's length, set by the page); a long title cut at the edge, no "…": the tab says it is cut */
+.tabs > .tab { flex: 0 1 auto; min-width: calc((var(--id-n, 3) + 0.5) * 1ch + 26px); }
+.tab-label { display: flex; flex: 1 1 auto; min-width: 0; overflow: hidden; }
+.tab-id { flex: none; }
+.tab-title { min-width: 0; overflow: hidden; white-space: pre; }
 .tab-close { border: 0; background: transparent; padding: 0 5px; font-size: 13px; line-height: 1.2; color: var(--muted); border-radius: 4px; }
 .tab-close:hover { background: var(--line); color: var(--fg); }
+/* with a mouse, a tab's × shows only while it is pointed at, over the end of its title */
+@media (hover: hover) {
+  .tab { position: relative; padding-right: 9px; }
+  .tab-close { position: absolute; right: 2px; top: 50%; transform: translateY(-50%); visibility: hidden; padding: 0 3px; background: var(--panel); }
+  .tab:hover .tab-close, .tab-close:focus-visible { visibility: visible; }
+}
+@media (hover: none) { .tabs > .tab { min-width: calc((var(--id-n, 3) + 0.5) * 1ch + 40px); } }
 /* the other side: the note to read, beside the drawer; the side in front keeps its place */
 #side { position: absolute; top: 0; bottom: 0; right: calc(var(--drawers-w) / 2); width: calc(var(--drawers-w) / 2);
   overflow: auto; background: var(--panel); border-left: 1px solid var(--line); padding: 10px 16px 24px;

@@ -703,6 +703,7 @@
     // the root stays a direction
     typeBtn.hidden = Boolean(EMBED) || editing != null || !byId.has(selected) || !byId.get(selected).parent
     showLock()
+    frontInView(tabsBox) // the tools beside the tabs changed: the strip's width with them
   }
 
   function setEditorMsg(text, isError = false, isConflict = false) {
@@ -1763,10 +1764,11 @@
   function tabName(name) {
     if (name.startsWith('concept:')) {
       const c = tree && concepts.get(name.slice(8))
-      return { label: c ? c.name : name.slice(8), title: c ? `The concept ${c.name}: its artifact` : `${name.slice(8)}: no longer a concept of the tree`, gone: !c }
+      const label = c ? c.name : name.slice(8)
+      return { label, id: '', rest: label, title: c ? `The concept ${c.name}: its artifact` : `${name.slice(8)}: no longer a concept of the tree`, gone: !c }
     }
     const n = byId.get(name)
-    return { label: n ? `${n.id} ${n.title}` : name, title: n ? n.name : `${name}: no longer in the tree`, gone: !n }
+    return { label: n ? `${n.id} ${n.title}` : name, id: name, rest: n ? ` ${n.title}` : '', title: n ? n.name : `${name}: no longer in the tree`, gone: !n }
   }
 
   function drawStrip(box, side) {
@@ -1781,9 +1783,17 @@
       el.dataset.i = String(i)
       el.draggable = true
       el.title = `${t.title}\nDrag it to the other side, or Alt+click; a middle click closes it`
+      // its id, kept as the tab narrows (a concept's: the start of its name), then its title, cut
       const label = document.createElement('span')
       label.className = 'tab-label'
-      label.textContent = t.label
+      const idPart = document.createElement('span')
+      idPart.className = 'tab-id'
+      idPart.textContent = t.id
+      const rest = document.createElement('span')
+      rest.className = 'tab-title'
+      rest.textContent = t.rest
+      label.append(idPart, rest)
+      el.style.setProperty('--id-n', String(t.id ? t.id.length : 4))
       const close = document.createElement('button')
       close.type = 'button'
       close.className = 'tab-close'
@@ -1793,12 +1803,26 @@
       el.append(label, close)
       return el
     }))
-    // the tab in front in view, when the strip scrolls
+    frontInView(box)
+  }
+
+  /** The tab in front in view, when the strip scrolls. */
+  function frontInView(box) {
     const on = box.querySelector('.tab.on')
     if (!on || box.hidden) return
     const r = on.getBoundingClientRect(), b = box.getBoundingClientRect()
     if (r.left < b.left) box.scrollLeft -= b.left - r.left
     else if (r.right > b.right) box.scrollLeft += r.right - b.right
+  }
+  for (const box of [tabsBox, sideTabs]) {
+    // the strip narrows after it is drawn (the note's tools beside it change): its tab in front kept in view
+    if (window.ResizeObserver) new ResizeObserver(() => frontInView(box)).observe(box)
+    // no scrollbar: the wheel scrolls the tabs sideways
+    box.addEventListener('wheel', ev => {
+      if (box.scrollWidth <= box.clientWidth || Math.abs(ev.deltaY) <= Math.abs(ev.deltaX)) return
+      box.scrollLeft += ev.deltaY
+      ev.preventDefault()
+    }, { passive: false })
   }
 
   /** The tab strips (the front side's in the drawer, the other's on its side) and the phone's count of what is open. */
@@ -2861,6 +2885,7 @@
   function syncNotebook(n) {
     const has = Boolean(n && n.notebook) && !EMBED
     nbBtn.hidden = !has
+    frontInView(tabsBox)
     if (!has || nbClosed) { hideNotebook(); return }
     openNotebook(n)
   }
