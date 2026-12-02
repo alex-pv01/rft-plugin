@@ -1628,7 +1628,10 @@ main.drawers-full { --drawers-w: 100%; }
 main.drawers-full #drawer, main.drawers-full.artifact-open #drawer { width: 100%; }
 main.drawers-full.split #drawer, main.drawers-full.split.artifact-open #drawer { width: 50%; }
 main.drawers-full #drawer-resize { display: none; }
-main.tab-dragging #canvas, main.tab-dragging #side { outline: 2px dashed var(--accent); outline-offset: -6px; }
+/* where a tab being dragged will open: shown only while it is over a place that takes it */
+.tab-drop { position: absolute; z-index: 20; pointer-events: none; border: 2px dashed var(--accent); border-radius: 8px;
+  background: color-mix(in oklab, var(--accent) 10%, transparent); }
+.tab-drop[hidden] { display: none; }
 #drawer-opened { position: relative; }
 #drawer-opened .count { position: absolute; top: -5px; right: -5px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px;
   background: var(--accent); color: var(--panel); font-size: 10px; line-height: 16px; text-align: center; }

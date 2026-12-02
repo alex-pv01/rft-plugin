@@ -273,6 +273,7 @@ class Browser:
         self.ws = websocket.create_connection(tab["webSocketDebuggerUrl"], suppress_origin=True, timeout=30)
         self.n = 0
         self.errors = []
+        self.drags = []
         self.call("Runtime.enable")
         self.call("Page.enable")
 
@@ -284,6 +285,8 @@ class Browser:
             if m.get("method") == "Runtime.exceptionThrown":
                 d = m["params"]["exceptionDetails"]
                 self.errors.append((d.get("exception") or {}).get("description") or d.get("text"))
+            if m.get("method") == "Input.dragIntercepted":  # a drag the mouse started (Input.setInterceptDrags)
+                self.drags.append(m["params"]["data"])
             if m.get("id") == self.n:
                 if "error" in m:
                     raise RuntimeError(f"{method}: {m['error']}")
@@ -545,6 +548,42 @@ class PhoneTest(unittest.TestCase):
         x, y = self.b.js("(() => { const r = document.querySelector(%s).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()" % json.dumps(selector))
         self.click_at(x, y, modifiers, button)
 
+    def start_drag(self, selector):
+        """The mouse pressed on the element and moved off it: the browser's own drag starts, held
+        for the test to carry (Input.dispatchDragEvent); its data."""
+        self.b.call("Input.setInterceptDrags", enabled=True)
+        self.b.drags.clear()
+        x, y = self.b.js("(() => { const r = document.querySelector(%s).getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2] })()" % json.dumps(selector))
+        self.b.call("Input.dispatchMouseEvent", type="mousePressed", x=x, y=y, button="left", buttons=1, clickCount=1)
+        for k in range(1, 6):
+            self.b.call("Input.dispatchMouseEvent", type="mouseMoved", x=x - 30 * k, y=y + 15 * k, button="left", buttons=1)
+        self.b.js("1")
+        self.assertTrue(self.b.drags, f"no drag started from {selector}")
+        data = self.b.drags[-1]
+        # a test that fails half way leaves no button pressed for the next one
+        self.addCleanup(lambda: self.b.drags and self.end_drag(data, x, y, drop=False))
+        return data
+
+    def drag_over(self, data, x, y):
+        for kind in ("dragEnter", "dragOver"):  # as a drag coming over the page
+            self.b.call("Input.dispatchDragEvent", type=kind, x=x, y=y, data=data)
+        time.sleep(0.15)
+
+    def end_drag(self, data, x, y, drop=True):
+        """The drag let go at (x, y), or given up (Esc)."""
+        self.b.drags.clear()
+        self.b.call("Input.dispatchDragEvent", type="drop" if drop else "dragCancel", x=x, y=y, data=data)
+        self.b.call("Input.dispatchMouseEvent", type="mouseReleased", x=x, y=y, button="left", buttons=0, clickCount=1)
+        self.b.call("Input.setInterceptDrags", enabled=False)
+        time.sleep(0.4)
+
+    # where the page marks a tab dragged will open: [left, top, width, height], or None
+    DROP_MARK = "(() => { const m = document.getElementById('tab-drop'); if (!m || m.hidden) return null; const r = m.getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round) })()"
+    RECT = "(() => { const r = document.getElementById(%s).getBoundingClientRect(); return [r.left, r.top, r.width, r.height].map(Math.round) })()"
+    # what the page outlines or marks: nothing, once no tab is dragged
+    MARKED = ("[...document.querySelectorAll('main, main > *')].filter(e => !e.hidden && getComputedStyle(e).display !== 'none'"
+              " && (getComputedStyle(e).outlineStyle !== 'none' || e.id === 'tab-drop')).map(e => e.id || e.tagName)")
+
     TABS = ("[...document.querySelectorAll('#drawer-tabs .tab')].map(t => (t.classList.contains('on') ? '*' : '') + t.querySelector('.tab-label').textContent.split(' ')[0])")
     SIDE_TABS = ("[...document.querySelectorAll('#side-tabs .tab')].map(t => (t.classList.contains('on') ? '*' : '') + t.querySelector('.tab-label').textContent.split(' ')[0])")
     FRONT = "document.querySelector('#note h1') && document.querySelector('#note h1').textContent.split(' ')[0]"
@@ -616,6 +655,54 @@ class PhoneTest(unittest.TestCase):
         self.click_node("E04")
         self.assertTrue(self.b.wait(f"{self.FRONT} === 'E04' && {self.SIDE} === 'T01'"))
         self.assertEqual(self.b.js(self.TABS), ["D02", "*E04"])
+        self.assertEqual(self.b.errors, [])
+
+    def test_desk_a_tab_dragged_across(self):
+        """A tab dragged to the other side, by the browser's own drag: a mark shows where it will
+        open only while it is over a place that takes it, and nothing stays marked after a drop, a
+        drag given up, or with every tab closed (the drop draws the tab again, so the browser's
+        dragend reached the old element alone and the page's outline stayed: the user's report)."""
+        self.desk()
+        self.screen([page("tree")])
+        self.click_node("D02")
+        self.assertTrue(self.b.wait(f"{self.FRONT} === 'D02'"))
+        self.click_node("E07", modifiers=2)
+        self.assertTrue(self.b.wait(f"{self.FRONT} === 'E07'"))
+        drawer = self.b.js(self.RECT % "'drawer'")
+        # D02's tab dragged over its own side: no mark; over the tree: the mark, where the new side will be
+        data = self.start_drag("#drawer-tabs .tab:first-child")
+        self.drag_over(data, drawer[0] + drawer[2] // 2, drawer[1] + 300)
+        self.assertIsNone(self.b.js(self.DROP_MARK))
+        self.drag_over(data, 200, 400)
+        mark = self.b.js(self.DROP_MARK)
+        self.assertIsNotNone(mark, "no mark over the tree")
+        self.drag_over(data, drawer[0] + drawer[2] // 2, drawer[1] + 300)
+        self.assertIsNone(self.b.js(self.DROP_MARK), "the mark stayed back over the tab's own side")
+        self.drag_over(data, 200, 400)
+        self.end_drag(data, 200, 400)
+        self.assertTrue(self.b.wait(f"{self.SIDE} === 'D02'"), "the tab did not go across")
+        self.assertEqual(self.b.js(self.TABS), ["*E07"])
+        side = self.b.js(self.RECT % "'side'")
+        self.assertTrue(all(abs(a - b) <= 2 for a, b in zip(mark, side)), f"the mark {mark} was not where the side opened, {side}")
+        self.assertEqual(self.b.js(self.MARKED), [])
+        # the other side's tab, over the tree: the mark is on the front, where it goes; given up, nothing moved, nothing marked
+        data = self.start_drag("#side-tabs .tab")
+        self.drag_over(data, 200, 400)
+        self.assertEqual(self.b.js(self.DROP_MARK), self.b.js(self.RECT % "'drawer'"))
+        self.end_drag(data, 200, 400, drop=False)
+        self.assertEqual(self.b.js(self.MARKED), [])
+        self.assertEqual(self.b.js(self.SIDE_TABS), ["*D02"])
+        # dropped: it goes to the front, and the side, left empty, goes
+        data = self.start_drag("#side-tabs .tab")
+        self.drag_over(data, 200, 400)
+        self.end_drag(data, 200, 400)
+        self.assertTrue(self.b.wait("document.getElementById('side').hidden"), "the side did not go")
+        self.assertEqual(sorted(t.lstrip("*") for t in self.b.js(self.TABS)), ["D02", "E07"])
+        self.assertEqual(self.b.js(self.MARKED), [])
+        # every tab closed: nothing marked
+        self.click_el("#drawer-close")
+        self.assertTrue(self.b.js("document.getElementById('drawer').hidden"))
+        self.assertEqual(self.b.js(self.MARKED), [])
         self.assertEqual(self.b.errors, [])
 
     def test_desk_note_window(self):

@@ -1925,24 +1925,55 @@
     box.addEventListener('dragstart', ev => {
       const t = ev.target.closest('.tab')
       if (!t) return
-      dragTab = { side: Number(t.dataset.side), i: Number(t.dataset.i) }
+      const side = Number(t.dataset.side)
+      dragTab = { side, i: Number(t.dataset.i), lands: landing(side) }
       ev.dataTransfer.effectAllowed = 'move'
-      ev.dataTransfer.setData('text/plain', tabs.sides[dragTab.side].tabs[dragTab.i] || '')
-      mainEl.classList.add('tab-dragging')
+      ev.dataTransfer.setData('text/plain', tabs.sides[side].tabs[dragTab.i] || '')
+      // a drop draws the strips again, this tab's element with them: the browser's dragend then
+      // reaches the old element alone, not the document
+      t.addEventListener('dragend', endTabDrag, { once: true })
     })
   }
-  // a tab dropped anywhere in the page outside its own side goes to the other side
+  // a tab dropped anywhere in the page outside its own side goes to the other side (a lone tab
+  // with no other side stays); while it is over such a place, a mark shows where it will open
+  const dropMark = document.getElementById('tab-drop')
   const ownSide = side => (side === tabs.focus ? drawer : sideEl)
-  const dropsTab = ev => dragTab && ev.target.closest && ev.target.closest('main') && !ownSide(dragTab.side).contains(ev.target)
-  document.addEventListener('dragover', ev => { if (dropsTab(ev)) { ev.preventDefault(); ev.dataTransfer.dropEffect = 'move' } })
+  const movable = side => tabs.sides.length > 1 || tabs.sides[side].tabs.length > 1
+  const dropsTab = ev => dragTab && movable(dragTab.side) && ev.target.closest && ev.target.closest('main') && !ownSide(dragTab.side).contains(ev.target)
+  /** Where a tab of `side` opens when moved: the other side, or the place a new one takes (the split laid out for a moment, unpainted). */
+  function landing(side) {
+    if (tabs.sides.length > 1) return (side === tabs.focus ? sideEl : drawer).getBoundingClientRect()
+    const main = document.querySelector('main')
+    main.classList.add('split')
+    sideEl.hidden = false
+    const r = sideEl.getBoundingClientRect()
+    sideEl.hidden = true
+    main.classList.remove('split')
+    return r
+  }
+  function endTabDrag() {
+    dragTab = null
+    dropMark.hidden = true
+  }
+  document.addEventListener('dragover', ev => {
+    if (!dropsTab(ev)) { if (dragTab) dropMark.hidden = true; return }
+    ev.preventDefault()
+    ev.dataTransfer.dropEffect = 'move'
+    if (!dropMark.hidden) return
+    const m = document.querySelector('main').getBoundingClientRect(), r = dragTab.lands
+    Object.assign(dropMark.style, { left: `${r.left - m.left}px`, top: `${r.top - m.top}px`, width: `${r.width}px`, height: `${r.height}px` })
+    dropMark.hidden = false
+  })
   document.addEventListener('drop', ev => {
     if (!dropsTab(ev)) return
     ev.preventDefault()
     const d = dragTab
-    dragTab = null
+    endTabDrag()
     moveTab(d.side, d.i)
   })
-  document.addEventListener('dragend', () => { dragTab = null; mainEl.classList.remove('tab-dragging') })
+  document.addEventListener('dragend', endTabDrag)
+  // a drag whose end reached no one (its tab drawn again meanwhile) ends at the next press
+  document.addEventListener('pointerdown', () => { if (dragTab) endTabDrag() }, true)
 
   // the other side: its links open there (Alt: in front), a click elsewhere in it brings it to the front
   sideNote.addEventListener('click', ev => {
