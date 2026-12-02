@@ -798,6 +798,12 @@ class PhoneTest(unittest.TestCase):
             places[p] = self.b.js(PLACES)
         self.assertEqual(len({tuple(v) for v in places.values()}), 1, places)
         self.assertEqual(self.b.js("getComputedStyle(document.querySelector('#bar .tree-only')).visibility"), "hidden")
+        # text size, Filters and Agents at the right, beside the search box (the user's ask)
+        gaps = self.b.js("(() => { const r = id => document.getElementById(id).getBoundingClientRect(); return [r('filters-toggle').left - r('font-menu').right, r('agents-open').left - r('filters-toggle').right, r('search').left - r('agents-open').right] })()")
+        self.assertTrue(all(0 <= g <= 14 for g in gaps), gaps)
+        self.desk(1600, 700)
+        self.assertLess(self.b.js("document.getElementById('search').getBoundingClientRect().left - document.getElementById('agents-open').getBoundingClientRect().right"), 14)
+        self.desk(900, 700)
         self.b.js(page("tree"))
         self.desk(760, 700)
         # 760: the magnifier opens the search box over the bar's end

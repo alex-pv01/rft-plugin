@@ -59,7 +59,9 @@ button:disabled:hover { border-color: var(--line); }
   /* an empty first piece: the first count drops whole, as the others do, rather than being cut */
   #counts::before { content: ""; flex: none; width: 1px; height: 1.4em; }
   #bar .group, #bar > button, #bar > .live { flex: none; }
-  #bar > #search { flex: 0 1 16em; min-width: 6em; }
+  #bar > #search { flex: 0 1 16em; min-width: 6em; margin-left: 0; }
+  /* text size, Filters and Agents at the right, beside the search box: the room left opens before them */
+  #bar .font-group { margin-left: auto; }
   #font-menu { display: inline-flex; }
   .font-group { position: relative; }
   .font-row { display: none; position: absolute; top: calc(100% + 6px); left: 50%; transform: translateX(-50%); z-index: 31; align-items: center;
