@@ -146,6 +146,18 @@ export async function unverify(io: Io, loaded: Loaded, ref: string, status: stri
   return `${n.name}: verified → ${status}, by the user; its verification ended and it is unlocked.`
 }
 
+/**
+ * A note's text after a link in it was renamed (another note's title changed): a verified note
+ * whose stamp held before keeps its verification, its stamp following the new text (same date),
+ * since a link's new name is not a new claim. Any other text is answered as it is.
+ */
+export function keptVerified(n: RftNode | undefined, before: string, after: string): string {
+  if (!n || n.status !== 'verified' || !n.verified) return after
+  if (substanceFingerprint(n.type, before) !== n.verified.fingerprint) return after
+  if (substanceFingerprint(n.type, after) === n.verified.fingerprint) return after
+  return setField(after, 'verified', verifiedLine(n.type, after, n.verified.date), 'status')
+}
+
 /** Why a verified note no longer holds as verified (its substance changed since its stamp); null when it does, or it is not verified. */
 export function changedReason(n: RftNode, text: string): string | null {
   if (n.status !== 'verified' || !n.verified) return null

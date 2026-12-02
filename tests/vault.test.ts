@@ -3,7 +3,8 @@
 
 import { describe, expect, test } from 'claude-code/testing'
 
-import { MAX_ADD, addNode, addNodes, checkLine, initVault, moveNode, setRefs, setStatus, setTags, setType, tagsReport } from '../hooks/lib/ops'
+import { MAX_ADD, addNode, addNodes, checkLine, initVault, moveNode, renameNote, setRefs, setStatus, setTags, setType, tagsReport, titleProblem } from '../hooks/lib/ops'
+import { keepVerified, keptVerified, verifyNote } from '../hooks/lib/verify'
 import { LockedChange } from '../hooks/lib/comments'
 import { supersede } from '../hooks/lib/knowledge'
 import { staticPage } from '../hooks/lib/page'
@@ -165,6 +166,71 @@ describe('vault', () => {
     // a Code / data line that holds more than the hint stays, whatever the type
     const text = loaded.texts.E04!.replace('commit, script, results folder, machine', 'abc123, train.py')
     expect(retyped(text, loaded.tree.nodes.E04!, 'theory', 'T01', 'demo')).toContain('**Code / data:** abc123, train.py')
+  })
+
+  test('a rename changes the file, the heading and every link to the note, and nothing else; the id stays', async () => {
+    const fs = new MemoryFs({ ...demoFiles(), 'vault/notes/Reading.md': `See [[${E02}|the run]], [[${E02}#Result]] and [[E02 Variant runs]].\n` })
+    const { io, loaded } = await loadDemo(fs)
+    await sync(io, loaded)
+    const before = new Map([...fs.files].map(([k, f]) => [k, f.text]))
+    const to = 'E02 Variant sweep (v2), 3 seeds'
+    expect(await renameNote(io, loaded, 'E02', '  Variant   sweep (v2), 3 seeds ')).toContain(`${E02} → ${to}. Links renamed in 3 file(s)`)
+    expect(fs.exists(`vault/experiments/${E02}.md`)).toBe(false)
+    expect(fs.read(`vault/experiments/${to}.md`)).toBe(before.get(`vault/experiments/${E02}.md`)!.replace('# E02 · Variant run', '# E02 · Variant sweep (v2), 3 seeds'))
+    // every other file: its links to the note renamed, and no other byte changed (a longer name that starts alike stays)
+    for (const [k, was] of before) {
+      if (k === `vault/experiments/${E02}.md` || k === 'vault/Reasoning tree.canvas') continue
+      expect([k, fs.read(k)]).toEqual([k, was.split(`[[${E02}`).join(`[[${to}`).replace(`[[${to}s]]`, `[[${E02}s]]`)])
+    }
+    expect(fs.read('vault/notes/Reading.md')).toBe(`See [[${to}|the run]], [[${to}#Result]] and [[E02 Variant runs]].\n`)
+    expect(fs.read('vault/Reasoning tree.canvas')).toContain(`[[${to}|Variant sweep (v2), 3 seeds]]`)
+    expect(loaded.tree.nodes.E02).toMatchObject({ name: to, title: 'Variant sweep (v2), 3 seeds', parent: 'D01', path: `experiments/${to}.md` })
+    expect(JSON.parse(fs.read('.rft/config.json')).lastId).toEqual({ E: 2, D: 1 })
+    // the one broken link is the reading note's, to a note that never was
+    expect((await validate(io, loaded)).errors).toEqual(['notes/Reading.md: broken link [[E02 Variant runs]]'])
+  })
+
+  test('a rename refuses an empty title, characters that break links, the same title and unknown notes, and writes nothing', async () => {
+    const { fs, io, loaded } = await loadDemo()
+    const before = new Map([...fs.files].map(([k, f]) => [k, f.text]))
+    await expect(renameNote(io, loaded, 'E02', '   ')).rejects.toThrow(`${E02} keeps its title: a title cannot be empty`)
+    await expect(renameNote(io, loaded, 'E02', 'Run: a/b')).rejects.toThrow('a title cannot hold : /: they break links and file names')
+    await expect(renameNote(io, loaded, 'E02', ' Variant  run')).rejects.toThrow(`${E02} is titled "Variant run" already`)
+    await expect(renameNote(io, loaded, 'E02', 'x'.repeat(101))).rejects.toThrow('100 characters at most (this one has 101)')
+    await expect(renameNote(io, loaded, 'E42', 'Fine')).rejects.toThrow(/not a note/)
+    expect(new Map([...fs.files].map(([k, f]) => [k, f.text]))).toEqual(before)
+  })
+
+  test('a title is refused for the same reasons as by the server', () => {
+    // the same cases as tests/test_server.py holds title_problem (server/rft_server.py) to
+    const cases: [string, string | null][] = [
+      ['', 'a title cannot be empty'], ['Fine title (v2), 3 runs', null], ['a/b', 'a title cannot hold /: it breaks links and file names'],
+      ['a: b? c:', 'a title cannot hold : ?: they break links and file names'], ['x'.repeat(100), null],
+      ['x'.repeat(101), 'a title has 100 characters at most (this one has 101)'], ['.hidden', 'a title cannot start or end with a dot'],
+      ['etc.', 'a title cannot start or end with a dot'],
+    ]
+    for (const [title, problem] of cases) expect([title, titleProblem(title)]).toEqual([title, problem])
+  })
+
+  test('a locked or verified note renames; a verified note whose claim links to it keeps its verification', async () => {
+    const files = demoFiles()
+    files[`vault/experiments/${E01}.md`] = files[`vault/experiments/${E01}.md`]!.replace('Text of E01.', `Text of E01, as [[${E02}]] shows.`)
+    files[`vault/experiments/${E02}.md`] = files[`vault/experiments/${E02}.md`]!.replace('\n---\n', '\nlocked: true\n---\n')
+    const { fs, io, loaded } = await loadDemo(new MemoryFs(files))
+    await verifyNote(io, loaded, 'E01', '2026-11-17')
+    const stamp = front(fs.read(`vault/experiments/${E01}.md`)).verified
+    await renameNote(io, loaded, 'E02', 'Variant sweep')
+    const e01 = fs.read(`vault/experiments/${E01}.md`)
+    expect(e01).toContain('Text of E01, as [[E02 Variant sweep]] shows.')
+    expect(front(e01)).toMatchObject({ status: 'verified', locked: 'true' })
+    expect(front(e01).verified).toMatch(/^"2026-11-17 [0-9a-f]{8}"$/)
+    expect(front(e01).verified).not.toBe(stamp)
+    expect(await keepVerified(io, loaded, '2026-12-02')).toEqual([])
+    expect(fs.read('vault/experiments/E02 Variant sweep.md')).toContain('locked: true')
+    // a verified note whose claim had changed already is not stamped again: it goes to review as before
+    const n = loaded.tree.nodes.E01!
+    const changed = e01.replace('shows.', 'shows, 3 %.')
+    expect(keptVerified(n, changed, changed.replace('[[E02 Variant sweep]]', '[[E02 Other]]'))).toBe(changed.replace('[[E02 Variant sweep]]', '[[E02 Other]]'))
   })
 
   test('a type change refuses the root, the same type, unknown notes and types, and writes nothing', async () => {

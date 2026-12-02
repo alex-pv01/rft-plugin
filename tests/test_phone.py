@@ -191,6 +191,7 @@ SCREENS = [
     ("menu", [page("tree"), OPEN_MENU]),
     ("note", [page("tree"), tap_node("D00")]),
     ("note-edit", [page("tree"), tap_node("E07"), "document.querySelector('#note .sec-edit').click()"]),
+    ("note-rename", [page("tree"), tap_node("E07"), "document.querySelector('#note h1 .title-edit').click()"]),
     ("notes-open", [page("tree"), tap_node("D00"), tap_node("E07", ctrl=True), "document.getElementById('drawer-opened').click()"]),
     ("filters", [page("tree"), "document.getElementById('filters-toggle').click()"]),
     ("pad", [page("tree"), "document.getElementById('pad-toggle').click()"]),
@@ -337,6 +338,7 @@ class PhoneTest(unittest.TestCase):
         cls.tmp = procs.folder("rft-phone-")
         cls.addClassCleanup(shutil.rmtree, cls.tmp, True)
         demo_vault(cls.tmp / "vault")
+        (cls.tmp / "vault" / ".obsidian").mkdir()  # an Obsidian vault, for the note's "Open in Obsidian"
         cls.server = procs.start([sys.executable, str(ROOT / "server" / "rft_server.py"), "--vault", str(cls.tmp / "vault"),
                                   "--web", str(ROOT / "web"), "--port", "0", "--project", "demo", "--no-watch"],
                                  stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
@@ -770,6 +772,73 @@ class PhoneTest(unittest.TestCase):
         self.b.call("Input.insertText", text=" On the phone.")
         self.assertTrue(self.b.wait(f"{self.MSG} === 'Saved'", 5), self.b.js(self.MSG))
         self.assertIn("5 seeds per size. On the phone.\n", p.read_text(encoding="utf-8"))
+        self.assertEqual(self.b.errors, [])
+
+    TITLE_BOX = "document.querySelector('#note h1 .title-input')"
+
+    def test_desk_rename_a_note_by_its_title(self):
+        """Situation (c): a title fixed where it is read. A click on it opens it in a box; Esc leaves
+        it; a title that breaks links is refused with the reason, the box kept; Enter asks the
+        session (here the test does what it would) and the page follows the new name, its tab too.
+        Beside the title, the note in Obsidian. With no key the title says why it cannot be renamed."""
+        p = next((self.tmp / "vault" / "experiments").glob("E04 *.md"))
+        before = p.read_text(encoding="utf-8")
+        new = p.with_name("E04 Distance to the training set, 3 sizes.md")
+
+        def back():
+            new.unlink(missing_ok=True)
+            p.write_text(before, encoding="utf-8")
+
+        self.addCleanup(back)
+        self.desk()
+        self.screen([page("tree")])
+        self.click_node("E07")
+        self.click_node("E04", modifiers=2)
+        self.assertTrue(self.b.wait(f"{self.FRONT} === 'E04' && Boolean(document.querySelector('#note h1.note-title .title-edit'))"), "no rename on the title")
+        href = self.b.js("document.querySelector('#note h1 .obsidian-open').getAttribute('href')")
+        self.assertEqual(href, "obsidian://open?vault=vault&file=experiments%2FE04%20Distance%20of%20augmented%20samples%20to%20the%20training%20set")
+        # a click on the title: its box, the title chosen; Esc leaves it as it was, nothing asked
+        x, y = self.b.js("(() => { const r = document.querySelector('#note h1').getBoundingClientRect(); return [r.left + 60, r.top + r.height / 2] })()")
+        self.click_at(x, y)
+        self.assertTrue(self.b.wait(f"Boolean({self.TITLE_BOX}) && document.activeElement === {self.TITLE_BOX}"), "the title did not open")
+        self.assertEqual(self.b.js(f"[{self.TITLE_BOX}.value, {self.TITLE_BOX}.selectionStart, {self.TITLE_BOX}.selectionEnd]"),
+                         ["Distance of augmented samples to the training set", 0, 49])
+        self.key("Escape")
+        self.assertTrue(self.b.wait(f"!{self.TITLE_BOX} && document.querySelector('#note h1').textContent.startsWith('E04 · Distance of augmented')"))
+        self.assertFalse(self.b.js("document.getElementById('drawer').hidden"))
+        # a title with a colon: refused with the reason, the box kept with what was typed
+        self.click_at(x, y)
+        self.assertTrue(self.b.wait(f"document.activeElement === {self.TITLE_BOX}"))
+        self.b.call("Input.insertText", text="Distance to the training set: 3 sizes")
+        self.key("Enter")
+        self.assertTrue(self.b.wait("Boolean(document.querySelector('#note h1 .title-msg.error'))"), "no reason given")
+        self.assertEqual(self.b.js("document.querySelector('#note h1 .title-msg').textContent"),
+                         "Not renamed: a title cannot hold :: it breaks links and file names.")
+        self.assertEqual(self.b.js(f"[{self.TITLE_BOX}.value, {self.TITLE_BOX}.disabled]"), ["Distance to the training set: 3 sizes", False])
+        # fixed, Enter: the session is asked; the box waits for it
+        self.b.js(f"{self.TITLE_BOX}.select()")
+        self.b.call("Input.insertText", text="Distance to the training set, 3 sizes")
+        self.key("Enter")
+        self.assertEqual(self.asked_of_session("RFT_RENAME"), {"id": "E04", "title": "Distance to the training set, 3 sizes"})
+        self.assertTrue(self.b.js(f"{self.TITLE_BOX}.disabled"))
+        new.write_text(before.replace("# E04 · Distance of augmented samples to the training set", "# E04 · Distance to the training set, 3 sizes"), encoding="utf-8")
+        p.unlink()
+        self.assertTrue(self.b.wait(f"!{self.TITLE_BOX} && document.querySelector('#note h1').textContent.startsWith('E04 · Distance to the training set, 3 sizes')", 15),
+                        self.b.js("document.querySelector('#note h1').textContent"))
+        self.assertTrue(self.b.wait("[...document.querySelectorAll('#drawer-tabs .tab-label')].some(l => l.textContent.includes('3 sizes'))"), self.b.js(self.TABS))
+        self.assertEqual(self.b.js(self.TABS), ["E07", "*E04"])
+        self.assertIn("file=experiments%2FE04%20Distance%20to%20the%20training%20set%2C%203%20sizes", self.b.js("document.querySelector('#note h1 .obsidian-open').getAttribute('href')"))
+        self.assertEqual(self.b.errors, [])
+        # no key in this browser: the title cannot be renamed, and says why
+        self.b.js("try { localStorage.clear() } catch (e) {}")
+        self.b.open(re.sub(r"[?&#]token=[^&#]+", "", self.url))
+        time.sleep(0.8)
+        self.click_node("E04")
+        self.assertTrue(self.b.wait("Boolean(document.querySelector('#note h1.note-title.blocked .title-edit[aria-disabled=true]'))"), "the title is not greyed out")
+        self.assertIn("once you open the address /rft printed", self.b.js("document.querySelector('#note h1').title"))
+        self.click_at(*self.b.js("(() => { const r = document.querySelector('#note h1').getBoundingClientRect(); return [r.left + 60, r.top + r.height / 2] })()"))
+        self.assertFalse(self.b.js(f"Boolean({self.TITLE_BOX})"))
+        self.assertIn("renamed here once you open the address /rft printed", self.b.js("document.getElementById('notice').textContent"))
         self.assertEqual(self.b.errors, [])
 
     def test_back_closes_what_is_open(self):

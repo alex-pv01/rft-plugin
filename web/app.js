@@ -1196,6 +1196,153 @@
     if (secEdit && !secEdit.el.contains(ev.target) && !(ev.target.closest && ev.target.closest('#notice'))) closeSection()
   }, true)
 
+  // ---------------------------------------------------------------- the title: renamed where it is, opened in Obsidian
+
+  // A click on the note's title (on a touch screen, its ✎) puts it in a box: Enter renames the note,
+  // which the session does (the file, its heading, every link to it; the id stays), Esc leaves it as
+  // it was, a press elsewhere renames it too, as Obsidian's title does. Beside it, the note opened in
+  // Obsidian, when an Obsidian vault holds the notes.
+  const PENCIL = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4.5L15.5 5a2.1 2.1 0 0 1 3 0l.5.5a2.1 2.1 0 0 1 0 3L8.5 19z"/></svg>'
+  const GEM = '<svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 3.5h11L22 9.5 12 21 2 9.5z"/><path d="M2 9.5h20M9.5 3.5 8 9.5l4 11.5 4-11.5-1.5-6"/></svg>'
+  let titleEdit = null // the title being renamed: { id, el (its heading), input, msg, was, sending }
+
+  /** The note's title heading in the page (`# E07 · Title`, before its sections); null when it has none. */
+  function titleHeading() {
+    if (!shown) return null
+    const h = [...article.children].find(el => el.tagName === 'H1')
+    return h && h.textContent.trim().startsWith(shown.id) ? h : null
+  }
+
+  const renameTip = blocked => (blocked ? `The note is renamed here once ${blocked.replace(/^open/, 'you open')}`
+    : 'Rename the note: click its title, type, Enter (Esc cancels). Every link to it follows; its id stays')
+
+  /** The title's ✎ and "Open in Obsidian"; greyed out, saying why, when the page cannot rename it now. */
+  function dressTitle() {
+    const h = titleHeading()
+    const n = h && byId.get(shown.id)
+    if (!n || EMBED || titleEdit) return
+    for (const el of h.querySelectorAll('.title-edit, .obsidian-open')) el.remove()
+    const blocked = sessionBlocked()
+    h.classList.add('note-title')
+    h.classList.toggle('blocked', Boolean(blocked))
+    h.title = renameTip(blocked)
+    const pen = document.createElement('button')
+    pen.type = 'button'
+    pen.className = 'title-edit icon-btn'
+    pen.setAttribute('aria-label', 'Rename')
+    pen.setAttribute('aria-disabled', String(Boolean(blocked)))
+    pen.title = h.title
+    pen.innerHTML = PENCIL
+    h.append(pen)
+    const ob = tree && tree.obsidian
+    if (ob && n.path) {
+      const a = document.createElement('a')
+      a.className = 'obsidian-open icon-btn'
+      a.href = `obsidian://open?vault=${encodeURIComponent(ob.vault)}&file=${encodeURIComponent(ob.prefix + n.path.replace(/\.md$/, ''))}`
+      a.title = `Open in Obsidian (${ob.vault})`
+      a.setAttribute('aria-label', 'Open in Obsidian')
+      a.innerHTML = GEM
+      h.append(a)
+    }
+  }
+
+  /** The title in a box, to rename the note. */
+  function openRename() {
+    if (EMBED || !shown || titleEdit) return
+    const blocked = sessionBlocked()
+    if (blocked) { notify(`${renameTip(blocked)}.`); return }
+    if (secEdit) closeSection()
+    const h = titleHeading()
+    const n = h && byId.get(shown.id)
+    if (!n) return
+    setHighlighting(false)
+    hideSelBar()
+    closeComposer()
+    fnPop.hidden = true
+    const sel = window.getSelection()
+    if (sel) sel.removeAllRanges()
+    const lead = document.createElement('span')
+    lead.className = 'title-id'
+    lead.textContent = `${n.id} · `
+    const input = document.createElement('input')
+    input.type = 'text'
+    input.className = 'title-input'
+    input.value = n.title
+    input.maxLength = 100
+    input.spellcheck = true
+    input.setAttribute('aria-label', `The new title of ${n.id}`)
+    const msg = document.createElement('span')
+    msg.className = 'title-msg muted'
+    msg.textContent = 'Enter renames it, and every link to it; Esc leaves it as it was'
+    h.replaceChildren(lead, input, msg)
+    h.classList.add('renaming')
+    h.removeAttribute('title')
+    titleEdit = { id: n.id, el: h, input, msg, was: n.title, sending: false }
+    input.focus()
+    input.select()
+  }
+
+  /** Leaves the title's box: renamed when `commit` and the title changed, else drawn as it was. */
+  function closeRename(commit) {
+    const t = titleEdit
+    if (!t || t.sending) return
+    const title = t.input.value.trim().replace(/\s+/g, ' ')
+    if (commit && title !== t.was) { sendRename(t, title); return }
+    titleEdit = null
+    showNote()
+  }
+
+  /** Renames the note (the session does it); a refusal keeps the box open with its reason. */
+  async function sendRename(t, title) {
+    t.sending = true
+    t.input.disabled = true
+    t.msg.classList.remove('error')
+    t.msg.textContent = `Renaming ${t.id}, and the links to it…`
+    let failed = ''
+    try {
+      const res = await fetch('api/rename', {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'application/json', 'X-RFT-Token': editKey() },
+        body: JSON.stringify({ id: t.id, title }),
+      })
+      const reply = await res.json().catch(() => ({}))
+      if (!res.ok) failed = reply.error || `the server answered ${res.status}`
+    } catch (e) {
+      failed = 'the server is not answering'
+    }
+    t.sending = false
+    if (failed && titleEdit === t) {
+      t.input.disabled = false
+      t.msg.textContent = `Not renamed: ${failed}.`
+      t.msg.classList.add('error')
+      t.input.focus()
+      return
+    }
+    if (failed) { notify(`${t.id} is not renamed: ${failed}.`); return }
+    if (titleEdit === t) titleEdit = null
+    await poll()
+    if (shown && shown.id === t.id && !titleEdit) showNote()
+  }
+
+  article.addEventListener('keydown', ev => {
+    const t = titleEdit
+    if (!t || ev.target !== t.input || ev.isComposing) return
+    if (ev.key === 'Enter') { ev.preventDefault(); closeRename(true) }
+    else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); closeRename(false) }
+  })
+  article.addEventListener('click', ev => {
+    if (ev.target.closest('.title-edit')) { ev.preventDefault(); openRename(); return }
+    const h = !titleEdit && !highlighting && ev.target.closest('h1.note-title')
+    if (!h || ev.target.closest('a, button, input, [data-thread], sup.fn-ref, mark.hl')) return
+    const sel = window.getSelection()
+    if (!sel || sel.isCollapsed) openRename()
+  })
+  // a press outside the title's box renames the note, as Enter does
+  document.addEventListener('pointerdown', ev => {
+    if (titleEdit && !titleEdit.sending && !titleEdit.el.contains(ev.target) && !(ev.target.closest && ev.target.closest('#notice'))) closeRename(true)
+  }, true)
+
   // the `[[` picker: the notes a `[[` being typed may name, by id or title; Enter, Tab or a click puts the link in
   let picker = null // { el, from, items, at }
   function updatePicker(e) {
@@ -1520,8 +1667,8 @@
     return statusPick
   }
 
-  /** Why the status menu cannot be used now, or '' when it can: it needs a key, and the chat that ran /rft. */
-  function statusBlocked() {
+  /** Why the page cannot ask the session for a change now (the status menu, a rename), or '' when it can: it needs a key, and the chat that ran /rft. */
+  function sessionBlocked() {
     if (EMBED) return 'this page is a saved copy: nothing in it changes'
     if (!editKey()) return 'open the address /rft printed once, so that this browser has its key'
     const ag = window.RftAgents
@@ -1543,7 +1690,7 @@
       return o
     }))
     statusPick.value = n.status
-    const blocked = statusBlocked()
+    const blocked = sessionBlocked()
     statusPick.disabled = settingStatus || Boolean(blocked)
     statusPick.title = blocked ? `The status is set here once ${blocked.replace(/^open/, 'you open')}` : n.status === 'verified'
       ? 'Its status: a new one ends its verification (you are asked first). Verify sends it to review'
@@ -1582,7 +1729,7 @@
     }
   }
 
-  if (window.RftAgents && window.RftAgents.onChange) window.RftAgents.onChange(() => { const now = selected && byId.get(selected); if (now && !settingStatus) renderDrawerMeta(now) })
+  if (window.RftAgents && window.RftAgents.onChange) window.RftAgents.onChange(() => { const now = selected && byId.get(selected); if (now && !settingStatus) renderDrawerMeta(now); dressTitle() })
 
   // ---------------------------------------------------------------- tabs, the other side, the note window
 
@@ -4709,6 +4856,7 @@
   /** The note in the drawer, drawn: its text, its open threads marked, its footnotes in the margin, its threads below. */
   function showNote() {
     if (secEdit) { if (shown && secEdit.id === shown.id) return; closeSection() }
+    if (titleEdit) { if (shown && titleEdit.id === shown.id) return; titleEdit = null }
     const top = shownFor === (shown && shown.id) ? drawer.scrollTop : 0
     const typing = shownFor === (shown && shown.id) ? marginFocus() : null
     hideSelBar()
@@ -4721,6 +4869,7 @@
     }
     article.innerHTML = markdown(shown.body, shown.id)
     sectioned = wrapSections()
+    dressTitle()
     editBtn.hidden = editBtn.hidden || sectioned
     markThreads()
     const layer = document.createElement('div')
@@ -5043,7 +5192,7 @@
   }
 
   function onSelectionEnd() {
-    if (EMBED || editing || secEdit || composing || drawer.hidden) return
+    if (EMBED || editing || secEdit || titleEdit || composing || drawer.hidden) return
     const a = selectionAnchor()
     if (!a) { hideSelBar(); return }
     if (highlighting) {
@@ -5447,7 +5596,7 @@
     else if (ev.key === 'Escape') { ev.preventDefault(); ev.stopPropagation(); ev.target.blur() }
   })
   article.addEventListener('click', ev => {
-    if (ev.target.closest('a[data-go], .sec-editor, .sec-edit')) return
+    if (ev.target.closest('a[data-go], .sec-editor, .sec-edit, .title-edit, .obsidian-open, h1.renaming')) return
     // a card's buttons in the margin act on its thread; a click in its reply box only types there
     const sb = ev.target.closest('.side-t button[data-act]')
     if (sb) {

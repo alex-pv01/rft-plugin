@@ -6,7 +6,7 @@ import type { Engine } from 'claude-code/testing'
 import { describe, expect, mock, test } from 'claude-code/testing'
 
 import { isLocked } from '../hooks/lib/comments'
-import { addNode, loadActive, setStatus, setType, today } from '../hooks/lib/ops'
+import { addNode, loadActive, renameNote, setStatus, setType, today } from '../hooks/lib/ops'
 import { CWD, D00, D01, E01, E02, MemoryFs, WEB_FILES, demoAt, demoFiles, paneProps, world } from './fixture'
 
 const SURFACES = ['terminal', 'desktop'] as const
@@ -727,6 +727,29 @@ describe('web view', () => {
     srv.print(`RFT_SET_STATUS ${JSON.stringify({ id: 'E02', status: 'verified' })}\n`)
     await until(() => w.toasts.length > 0)
     expect(w.toasts.join()).toContain("the tree view could not set a note's status (the status menu sets idea, planned, running, done, dropped, discussed, moved; verified and review are Verify's)")
+    expect(texts(w.fs)).toEqual(before)
+  })
+
+  test('a title changed in the tree view is renameNote\'s change, with no model turn; a bad title is refused with its reason', async ($, on) => {
+    mock.clock(on)
+    const w = world(on, demoFiles())
+    const srv = fakeServer(on)
+    const prompts: string[] = []
+    on('prompt.submit', (_$, e) => { prompts.push(String(e.text)); return { text: e.text } as never })
+    await $.session.start({ cwd: CWD, source: 'startup' } as never)
+    await $.command.run(RUN(''))
+    const ref = new MemoryFs(demoFiles())
+    await renameNote(ref.io(), await loadActive(ref.io()), 'E02', 'Variant sweep')
+    srv.print(`RFT_RENAME ${JSON.stringify({ id: 'E02', title: 'Variant sweep' })}\n`)
+    await until(() => w.fs.exists('vault/experiments/E02 Variant sweep.md'))
+    expect(texts(w.fs)).toEqual(texts(ref))
+    expect(w.fs.read(`vault/directions/${D01}.md`)).toContain('- [[E02 Variant sweep]]')
+    expect(prompts).toEqual([])
+    expect(w.toasts).toEqual([])
+    const before = texts(w.fs)
+    srv.print(`RFT_RENAME ${JSON.stringify({ id: 'E02', title: 'a|b' })}\n`)
+    await until(() => w.toasts.length > 0)
+    expect(w.toasts.join()).toContain('the tree view could not rename a note (E02 Variant sweep keeps its title: a title cannot hold |')
     expect(texts(w.fs)).toEqual(before)
   })
 

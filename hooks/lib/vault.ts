@@ -1659,13 +1659,18 @@ export function withLinksRenamed(text: string, from: string, to: string): string
   return text.replace(new RegExp(`\\[\\[(?:[^\\]|#\\n]*/)?${name}(?=\\]\\]|[|#])`, 'g'), () => `[[${to}`)
 }
 
-/** Renames the links to note `from` in the vault's markdown files, the templates and `skip` aside; answers the files changed. */
-export async function renameLinks(io: Io, vault: string, from: string, to: string, skip: string[] = []): Promise<string[]> {
+/**
+ * Renames the links to note `from` in the vault's markdown files, the templates and `skip` aside;
+ * answers the files changed. `then`: what a changed file's text becomes before it is written
+ * (its path in the vault, its text before and after the links).
+ */
+export async function renameLinks(io: Io, vault: string, from: string, to: string, skip: string[] = [], then?: (f: string, prev: string, next: string) => string): Promise<string[]> {
   const changed: string[] = []
   for (const f of await allFiles(io, vault)) {
     if (!f.endsWith('.md') || f.startsWith('templates/') || skip.includes(f)) continue
     const prev = await io.read(join(vault, f))
-    const next = withLinksRenamed(prev, from, to)
+    let next = withLinksRenamed(prev, from, to)
+    if (next !== prev && then) next = then(f, prev, next)
     if (next === prev) continue
     await io.write(join(vault, f), next)
     changed.push(f)

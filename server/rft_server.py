@@ -643,6 +643,24 @@ def clean_title(title: str) -> str:
     return re.sub(r"\s+", " ", FORBIDDEN_TITLE.sub(" ", title)).strip(" .,-")[:100].strip()
 
 
+MAX_TITLE = 100
+
+
+def title_problem(title: str) -> str | None:
+    """Why `title` (spaces collapsed) cannot be a note's title; None when it can. As titleProblem
+    in hooks/lib/ops.ts, which the session's rename checks again."""
+    if not title:
+        return "a title cannot be empty"
+    bad = list(dict.fromkeys(FORBIDDEN_TITLE.findall(title)))
+    if bad:
+        return f"a title cannot hold {' '.join(bad)}: {'they break' if len(bad) > 1 else 'it breaks'} links and file names"
+    if len(title) > MAX_TITLE:
+        return f"a title has {MAX_TITLE} characters at most (this one has {len(title)})"
+    if title.startswith(".") or title.endswith("."):
+        return "a title cannot start or end with a dot"
+    return None
+
+
 def link_target(value: str | None) -> str | None:
     m = re.search(r"\[\[([^\]|#]+)", value or "")
     return m.group(1).strip() if m else None
@@ -690,6 +708,9 @@ class Vault:
         # the folders an image is searched in by name: the vault, then the Obsidian vault around it
         outer = obsidian_root(self.root)
         self.image_tops = [self.root] + ([outer] if outer and outer != self.root else [])
+        # where a note is for Obsidian (the page's "Open in Obsidian"): the vault's name, and the
+        # notes' folder in it; None when no Obsidian vault holds them
+        self.obsidian = {"vault": outer.name, "prefix": "" if outer == self.root else f"{self.root.relative_to(outer).as_posix()}/"} if outer else None
         self._names: dict[Path, tuple[float, dict[str, list[tuple[str, str]]]]] = {}
         self._names_lock = threading.Lock()
         # the experiment queue (vault/.queue/): the monitor reads it, and the user reorders, pauses,
@@ -856,7 +877,8 @@ class Vault:
         meetings = self._meetings(by_name, nodes)
         artifacts = self._artifacts(nodes, roots, texts)
         return {"project": self.project, "version": sig, "nodes": list(nodes.values()), "roots": roots, "tags": tags,
-                "concepts": concepts, "milestones": milestones, "meetings": meetings, "artifacts": artifacts, "gpus": self._config().get("gpus") if count_of(str(self._config().get("gpus", ""))) else None}
+                "concepts": concepts, "milestones": milestones, "meetings": meetings, "artifacts": artifacts, "gpus": self._config().get("gpus") if count_of(str(self._config().get("gpus", ""))) else None,
+                "obsidian": self.obsidian}
 
     def _config(self) -> dict:
         """The project's .rft/config.json, or {} when there is none to read."""
@@ -2929,6 +2951,30 @@ class Vault:
         return 504, {"error": f"the Claude Code session did not set the status within {NODE_WAIT_S:g} s; "
                               "is the session that ran /rft still open?"}
 
+    def rename(self, nid: str, title: str, ask) -> tuple[int, dict]:
+        """A note's title changed in the page's note head, done by the session (hooks/lib/ops.ts,
+        renameNote): the file renamed, its heading and every link to it; the id stays. A locked or
+        verified note renames too. The answer comes once the note has the title and the notes are
+        quiet."""
+        clean = re.sub(r"\s+", " ", title).strip()
+        if problem := title_problem(clean):
+            return 400, {"error": problem}
+        with self._ask_lock:
+            now = next((n for n in self.tree()["nodes"] if n["id"] == nid), None)
+            if now is None:
+                return 404, {"error": "no such note"}
+            if now["title"] == clean:
+                return 400, {"error": f"the note is titled \"{clean}\" already"}
+            try:
+                ask("RFT_RENAME", {"id": nid, "title": clean})
+            except (OSError, ValueError) as err:
+                return 503, {"error": gone(err)}
+            n = self._wait(lambda nodes: next((n for n in nodes if n["id"] == nid and n["title"] == clean), None))
+            if n:
+                return 200, {"id": nid, "name": n["name"]}
+        return 504, {"error": f"the Claude Code session did not rename the note within {NODE_WAIT_S:g} s; "
+                              "is the session that ran /rft still open?"}
+
     def move_node(self, nid: str, parent: str, ask, unlock: bool = False) -> tuple[int, dict]:
         """Moves a note and its subtree under `parent`, done by the session as for add_node; the
         answer comes once the note's parent is the new one and the notes are quiet. `unlock`: the
@@ -3595,7 +3641,8 @@ def make_handler(vault: Vault, web: Path, token: str | None = None, ask=ask_sess
             under `parent`, with the default status; POST api/type {"id": "<id>", "type": one of
             TYPES}: the note's type changed; POST api/move {"id": "<id>", "parent": "<id>", "unlock"?: bool}: the note
             and its subtree under `parent`; POST api/status {"id": "<id>", "status": one of VIEW_STATUSES,
-            "unlock"?: bool, true to end a verified note's verification}: the note's status. The session makes each. POST api/comment {"id":
+            "unlock"?: bool, true to end a verified note's verification}: the note's status; POST api/rename {"id":
+            "<id>", "title": "..."}: the note's title (file, heading, links). The session makes each. POST api/comment {"id":
             "<id>", "action": ...}: a change to the note's discussion (Vault.comment); POST api/lock
             {"id": "<id>", "locked": bool}; POST api/priority {"id": "<id>", "priority": one of
             PRIORITIES or null} or {"id": "<id>", "dismiss": true} (Claude's suggestion only); POST
@@ -3854,6 +3901,14 @@ def make_handler(vault: Vault, web: Path, token: str | None = None, ask=ask_sess
                 if not all(isinstance(req.get(k), str) for k in ("id", "status")) or not isinstance(req.get("unlock", False), bool):
                     return self._json(400, {"error": "expected {id, status, unlock?: true or false}"})
                 return self._json(*vault.set_status(req["id"], req["status"], ask, req.get("unlock", False)))
+            if route == "/api/rename":
+                got = self._write_request("/api/rename", MAX_NODE_BYTES)
+                if got is None:
+                    return
+                _, req = got
+                if not all(isinstance(req.get(k), str) for k in ("id", "title")):
+                    return self._json(400, {"error": "expected {id, title}"})
+                return self._json(*vault.rename(req["id"], req["title"], ask))
             if route == "/api/type":
                 got = self._write_request("/api/type", MAX_NODE_BYTES)
                 if got is None:

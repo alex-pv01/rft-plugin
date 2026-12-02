@@ -7,7 +7,7 @@ import type { PageAssets } from './page'
 import { staticPage } from './page'
 import type { CodeRepo, Concept, Config, Io, Loaded, NodeType, RftNode, Tree, Validation } from './vault'
 import {
-  CANVAS, CODE, CONFIG_PATH, ID_RE, INDEX, LEGEND, MARK, MERMAID, NODE_TYPES, ROOT_CONCEPT, STATUSES, SUBDIR,
+  CANVAS, CODE, CONFIG_PATH, FORBIDDEN, ID_RE, INDEX, LEGEND, MARK, MERMAID, NODE_TYPES, ROOT_CONCEPT, STATUSES, SUBDIR,
   TEMPLATES, TYPES, bodyOf, codeRepos, codeSection, compactTree, conceptOrder, conceptPath, counts, countsLine,
   declaredConcept, defaultConfig, front, idOf, indexTemplate, isAbsolute, isFinished, isInGit, isNodeType, join, load, locate,
   needsCode, nextId, noteText, orList, readConfig, removeField, renameLinks, repoAbs, reposLine, resolveId, retyped,
@@ -20,7 +20,7 @@ import { artifactNotice, embeddedArtifacts } from './artifacts'
 import type { Feature } from './tools'
 import { featuresInUse } from './tools'
 import { checkSuggestion, fullText } from './priority'
-import { suggestVerified, toReview, unverify } from './verify'
+import { keptVerified, suggestVerified, toReview, unverify } from './verify'
 import { PARTS } from './manual'
 
 /** Why Claude may not change a locked note's text, and what it does instead. */
@@ -816,6 +816,61 @@ export async function setType(io: Io, loaded: Loaded, ref: string, type: string)
   const report = await sync(io, fresh)
   Object.assign(loaded, fresh)
   return `${n.name} → ${name} (${n.type} → ${type}), now ${path}. Links renamed in ${linked.length} file(s); updated ${report.changed.length} derived file(s).`
+}
+
+// ---------------------------------------------------------------- rename
+
+/** The longest title a note may have, as sanitiseTitle cuts one. */
+export const MAX_TITLE = 100
+
+/** Why `title` cannot be a note's title; null when it can. As `title_problem` in server/rft_server.py. */
+export function titleProblem(title: string): string | null {
+  if (!title) return 'a title cannot be empty'
+  const bad = [...new Set(title.match(new RegExp(FORBIDDEN.source, 'g')) ?? [])]
+  if (bad.length) return `a title cannot hold ${bad.join(' ')}: ${bad.length > 1 ? 'they break' : 'it breaks'} links and file names`
+  if (title.length > MAX_TITLE) return `a title has ${MAX_TITLE} characters at most (this one has ${title.length})`
+  if (/^\.|\.$/.test(title)) return 'a title cannot start or end with a dot'
+  return null
+}
+
+/**
+ * A note's title changed by the user, in the tree view (never Claude's: no tool reaches it). The
+ * file is renamed, its `# <id> · <title>` heading follows, every link to it in the vault is renamed,
+ * and the derived files follow; the id stays. A locked or verified note renames too, since its
+ * title is not its claim; a verified note whose claim holds a renamed link keeps its verification.
+ */
+export async function renameNote(io: Io, loaded: Loaded, ref: string, title: string): Promise<string> {
+  const { tree, config } = loaded
+  const id = resolveId(tree, ref)
+  if (!id) throw new RftError(`"${ref}" is not a note of the tree`)
+  const n = tree.nodes[id]!
+  const clean = title.trim().replace(/\s+/g, ' ')
+  const problem = titleProblem(clean)
+  if (problem) throw new RftError(`${n.name} keeps its title: ${problem}`)
+  if (clean === n.title) throw new RftError(`${n.name} is titled "${clean}" already`)
+  const name = `${id} ${clean}`
+  const dir = n.path.includes('/') ? n.path.slice(0, n.path.lastIndexOf('/') + 1) : ''
+  const path = `${dir}${name}.md`
+  const byPath = Object.fromEntries(Object.values(tree.nodes).map(m => [m.path, m]))
+  const own = await io.read(join(config.vault, n.path))
+  const headed = own.replace(new RegExp(`^# ${id}\\b.*$`, 'm'), `# ${id} · ${clean}`)
+  // the note in its new place first: whatever fails after, no text is lost
+  await io.write(join(config.vault, path), keptVerified(n, own, withLinksRenamed(headed, n.name, name)))
+  const linked = await renameLinks(io, config.vault, n.name, name, [n.path, path], (f, prev, next) => keptVerified(byPath[f], prev, next))
+  // a file system that ignores case wrote the new name over the old file: nothing to remove
+  const names = (await io.list(join(config.vault, dir.replace(/\/$/, '') || '.'))).map(f => f.name)
+  const same = n.path.toLowerCase() === path.toLowerCase() && !(names.includes(`${n.name}.md`) && names.includes(`${name}.md`))
+  if (!same) {
+    try {
+      await io.remove(join(config.vault, n.path))
+    } catch (err) {
+      throw new RftError(`${path} is written, but ${n.path} could not be removed (${err instanceof Error ? err.message : String(err)}): delete it by hand, then run rft_sync`)
+    }
+  }
+  const fresh = await load(io, config)
+  const report = await sync(io, fresh)
+  Object.assign(loaded, fresh)
+  return `${n.name} → ${name}. Links renamed in ${linked.length} file(s); updated ${report.changed.length} derived file(s).`
 }
 
 // ---------------------------------------------------------------- text for the model

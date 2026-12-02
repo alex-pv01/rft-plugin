@@ -1691,3 +1691,26 @@ body.note-window #drawer { border-left: 0; }
   .lp-item { min-height: 44px; line-height: 44px; font-size: 16px; }
   #drawer:has(.sec-editor) { padding-bottom: 80px; }
 }
+
+/* ---------------------------------------------------------------- the title: renamed where it is, opened in Obsidian */
+#note h1.note-title:not(.renaming) { cursor: text; border-radius: 6px; }
+#note h1.note-title:not(.renaming):not(.blocked):hover { background: color-mix(in srgb, var(--accent) 7%, transparent); }
+#note h1.note-title.blocked { cursor: default; }
+#note h1 .title-edit, #note h1 .obsidian-open { margin-left: 6px; padding: 1px 4px; vertical-align: 3px; border: 1px solid transparent;
+  background: transparent; color: var(--muted); font-size: 12px; text-decoration: none; display: inline-flex; align-items: center; }
+#note h1 .title-edit .ico, #note h1 .obsidian-open .ico { width: 15px; height: 15px; }
+#note h1 .title-edit { opacity: 0; }
+#note h1.note-title:hover .title-edit, #note h1 .title-edit:focus-visible { opacity: 1; }
+#note h1 .title-edit[aria-disabled="true"] { cursor: not-allowed; opacity: 0.35; }
+#note h1 .obsidian-open { margin-left: 2px; opacity: 0.7; }
+#note h1 .title-edit:not([aria-disabled="true"]):hover, #note h1 .obsidian-open:hover { color: var(--accent); border-color: var(--line); opacity: 1; }
+#note h1.renaming { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 4px; }
+#note h1.renaming .title-input { flex: 1 1 12em; min-width: 0; padding: 0 4px; font: inherit; color: var(--fg); background: var(--bg);
+  border: 1px solid var(--accent); border-radius: 6px; outline: none; }
+#note h1.renaming .title-msg { flex-basis: 100%; font-size: 12px; font-weight: normal; line-height: 1.6; }
+#note h1.renaming .title-msg.error { color: var(--dropped); }
+@media (pointer: coarse) { #note h1 .title-edit { opacity: 1; } #note h1 .title-edit[aria-disabled="true"] { opacity: 0.35; } }
+@media (max-width: 700px), (pointer: coarse) {
+  #note h1 .title-edit, #note h1 .obsidian-open { min-width: 44px; min-height: 44px; justify-content: center; margin-left: 2px; vertical-align: middle; }
+  #note h1.renaming .title-input { font-size: max(16px, 1em); }
+}

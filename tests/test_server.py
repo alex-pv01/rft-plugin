@@ -1734,6 +1734,55 @@ class ServerTest(unittest.TestCase):
         self.session(gone)
         self.assertEqual(self.write("POST", "/api/status", {"id": "E01", "status": "done"})[0], 503)
 
+    def renamer(self, request):
+        """The session as the server sees it for a rename: E01's file under its new name."""
+        old = self.vault / "experiments" / "E01 First run.md"
+        before = old.read_text()
+        new = self.vault / "experiments" / f"E01 {request['title']}.md"
+
+        def back():
+            new.unlink(missing_ok=True)
+            old.write_text(before)
+
+        self.addCleanup(back)
+        new.write_text(before.replace("# E01 · First run", f"# E01 · {request['title']}"))
+        old.unlink()
+
+    def test_rename_asks_the_session_and_answers_once_the_note_has_the_title(self):
+        self.session(self.renamer)
+        self.assertEqual(self.write("POST", "/api/rename", {"id": "E01", "title": "  Second   run "}), (200, {"id": "E01", "name": "E01 Second run"}))
+        self.assertEqual(self.asked, [("RFT_RENAME", {"id": "E01", "title": "Second run"})])
+        nodes = {n["id"]: n for n in json.loads(self.get("/api/tree")[2])["nodes"]}
+        self.assertEqual(nodes["E01"]["title"], "Second run")
+
+    def test_rename_bad_requests_reach_no_session(self):
+        self.session(self.renamer)
+        ok = {"id": "E01", "title": "Second run"}
+        for payload, status in [({**ok, "title": "   "}, 400), ({**ok, "title": "A: b"}, 400), ({**ok, "title": "x" * 101}, 400),
+                                ({**ok, "title": "Done."}, 400), ({**ok, "title": "First  run"}, 400), ({**ok, "id": "E42"}, 404),
+                                ({**ok, "id": "../secret"}, 404), ({"id": "E01"}, 400), ({**ok, "title": 7}, 400), (["E01"], 400)]:
+            self.assertEqual(self.write("POST", "/api/rename", payload)[0], status, payload)
+        self.assertEqual(self.write("POST", "/api/rename", ok, key=None)[0], 403)
+        self.assertEqual(self.write("POST", "/api/rename", ok, origin="http://evil.example")[0], 403)
+        self.assertEqual(self.asked, [])
+        self.assertIn("cannot hold : #", self.write("POST", "/api/rename", {**ok, "title": "a: b # c"})[1]["error"])
+
+    def test_rename_with_no_session_says_so(self):
+        def gone(_):
+            raise BrokenPipeError()
+
+        self.session(gone)
+        self.assertEqual(self.write("POST", "/api/rename", {"id": "E01", "title": "Second run"})[0], 503)
+
+    def test_a_title_is_refused_for_the_same_reasons_as_by_the_plugin(self):
+        # the same cases as tests/vault.test.ts holds titleProblem (hooks/lib/ops.ts) to
+        cases = {"": "a title cannot be empty", "Fine title (v2), 3 runs": None, "a/b": "a title cannot hold /: it breaks links and file names",
+                 "a: b? c:": "a title cannot hold : ?: they break links and file names", "x" * 100: None,
+                 "x" * 101: "a title has 100 characters at most (this one has 101)", ".hidden": "a title cannot start or end with a dot",
+                 "etc.": "a title cannot start or end with a dot"}
+        for title, problem in cases.items():
+            self.assertEqual(rft_server.title_problem(title), problem, title)
+
     def verifier(self, status="done", extra=""):
         """E01 with `status` (and `extra` fields), and the session as the server sees it for a
         verification: the note's status as the session writes it."""
@@ -2028,6 +2077,14 @@ class ImageTest(unittest.TestCase):
         self.assertEqual(rft_server.Vault(self.vault, "demo").image_tops, [self.vault.resolve(), self.obs.resolve()])
         with tempfile.TemporaryDirectory() as t:
             self.assertEqual(rft_server.Vault(Path(t), "demo").image_tops, [Path(t).resolve()])
+
+    def test_the_page_knows_where_a_note_is_for_obsidian(self):
+        # the Obsidian vault's name and the notes' folder in it: obsidian://open?vault=…&file=<prefix><path>
+        prefix = self.vault.resolve().relative_to(self.obs.resolve()).as_posix() + "/"
+        self.assertEqual(rft_server.Vault(self.vault, "demo").tree()["obsidian"], {"vault": self.obs.resolve().name, "prefix": prefix})
+        self.assertEqual(rft_server.Vault(self.obs, "demo").obsidian, {"vault": self.obs.resolve().name, "prefix": ""})
+        with tempfile.TemporaryDirectory() as t:
+            self.assertIsNone(rft_server.Vault(Path(t), "demo").obsidian)
 
 
 class ArtifactTest(unittest.TestCase):
